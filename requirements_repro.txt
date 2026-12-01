@@ -1,0 +1,25 @@
+# Environment of the reference runs (site A). Python 3.11. Install torch/torchvision for your CUDA first, e.g.
+#   pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu128
+# (site B used torch 2.5.0 / torchvision 0.20 / numpy 1.26.4 with the same results protocol; torch >= 2.6 avoids the
+#  transformers torch.load safety block, so prefer it.)
+numpy==2.4.2
+timm==0.4.12
+open_clip_torch==3.2.0
+transformers==5.2.0
+huggingface_hub==1.3.2
+tokenizers>=0.22,<0.23
+safetensors>=0.7
+scikit-learn==1.8.0
+scipy==1.17.0
+scikit-image==0.26.0
+pillow==12.1.0
+PyYAML>=6.0
+ruamel.yaml==0.19.1
+tensorboard>=2.20
+wandb>=0.24
+pandas>=2.3
+pyarrow>=20
+ftfy
+regex
+progress
+kaggle

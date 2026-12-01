@@ -1,0 +1,13 @@
+data/
+weights/
+logs/
+configs_site/
+code/saved_models/
+wandb/
+__pycache__/
+*.pyc
+*.pth
+*.pt
+results_bundle.tgz
+results_val.tsv
+queue.log
