@@ -1,4 +1,4 @@
-data/
+/data/
 weights/
 logs/
 configs_site/
@@ -11,3 +11,4 @@ __pycache__/
 results_bundle.tgz
 results_val.tsv
 queue.log
+splits/

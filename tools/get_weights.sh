@@ -16,6 +16,11 @@ m = open_clip.create_model('ViT-B-16', pretrained='openai', force_quick_gelu=Tru
 torch.save(m.state_dict(), 'openai_clip_vit_b16_openclip.pt'); print('saved open_clip ViT-B-16 (openai)')
 PY
 fi
+if [ "${1:-}" = "--extra" ]; then   # only for the prior-family ablation (journal version)
+  get https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth dinov2_small.pth
+  get https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth dinov2_large.pth
+  get https://dl.fbaipublicfiles.com/mae/pretrain/mae_pretrain_vit_base.pth mae_pretrain_vit_base.pth
+fi
 # sha256 of the files used for the reference runs (the open_clip export is re-serialised, so only a strict load is checked)
 sha256sum -c - <<'EOF'
 78c5d02526b36c1e74893db70d16350bd3502d380f67632925d4bd1aa8f74554  last_openai_b_16.pt

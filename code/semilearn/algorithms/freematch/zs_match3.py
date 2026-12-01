@@ -100,20 +100,50 @@ def zero_shot_probs(paths, class_names, weights, prompt, img_size=224, crop_rati
     return torch.cat(out), torch.cat(emb), T.cpu(), P
 
 
-def dino_embeddings(paths, bs=128):
-    """Frozen DINOv2-B/14 CLS embeddings (self-supervised, no text), centre crop 224, ImageNet normalisation."""
-    from semilearn.nets.dinov2_ext.dinov2 import DINOv2
-    m = DINOv2('base')
-    m.load_state_dict(torch.load(os.path.join(FGSSL_WEIGHTS, 'dinov2_base.pth'), map_location='cpu'), strict=True)
+def dino_embeddings(paths, bs=128, name='dinov2_b'):
+    """Frozen foreign-prior image embeddings (no text), centre crop 224, L2-normalised. Default: DINOv2-B/14 CLS.
+    Other priors (prior-family ablation): dinov2_s / dinov2_l (DINOv2 CLS), clip_b16 (the witness image tower, same
+    prior as the student), clip_l14 (open_clip OpenAI ViT-L/14), vit_b_sup (timm vit_base_patch16_224, supervised
+    ImageNet), mae_b (official MAE ViT-B/16 pre-trained encoder, mae_pretrain_vit_base.pth in FGSSL_WEIGHTS)."""
+    IMN = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
+    if name.startswith('dinov2'):
+        from semilearn.nets.dinov2_ext.dinov2 import DINOv2
+        size = {'dinov2_s': 'small', 'dinov2_b': 'base', 'dinov2_l': 'large'}[name]
+        m = DINOv2(size)
+        m.load_state_dict(torch.load(os.path.join(FGSSL_WEIGHTS, f'dinov2_{size}.pth'), map_location='cpu'), strict=True)
+        fwd, norm, rs = (lambda x: m.forward_features(x)['x_norm_clstoken']), IMN, 256
+    elif name in ('clip_b16', 'clip_l14'):
+        import open_clip
+        if name == 'clip_b16':
+            m = open_clip.create_model('ViT-B-16', pretrained=None, force_quick_gelu=True)
+            m.load_state_dict(torch.load(os.path.join(FGSSL_WEIGHTS, 'openai_clip_vit_b16_openclip.pt'),
+                                         map_location='cpu', weights_only=False), strict=True)
+        else:
+            m = open_clip.create_model('ViT-L-14', pretrained='openai', force_quick_gelu=True)
+        fwd, norm, rs = m.encode_image, (CLIP_MEAN, CLIP_STD), 256
+    elif name in ('vit_b_sup', 'mae_b'):
+        import timm
+        if name == 'vit_b_sup':
+            m = timm.create_model('vit_base_patch16_224', pretrained=True, num_classes=0)
+            norm = (tuple(m.default_cfg['mean']), tuple(m.default_cfg['std']))
+        else:
+            m = timm.create_model('vit_base_patch16_224', pretrained=False, num_classes=0)
+            sd = torch.load(os.path.join(FGSSL_WEIGHTS, 'mae_pretrain_vit_base.pth'), map_location='cpu')['model']
+            r = m.load_state_dict(sd, strict=False)
+            assert not [k for k in r.missing_keys if not k.startswith('head')], r.missing_keys
+            norm = IMN
+        fwd, rs = m.forward_features, 256
+    else:
+        raise ValueError(name)
     m = m.cuda().eval()
-    tf = transforms.Compose([transforms.Resize(256), transforms.CenterCrop(224), transforms.ToTensor(),
-                             transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))])
+    tf = transforms.Compose([transforms.Resize(rs), transforms.CenterCrop(224), transforms.ToTensor(),
+                             transforms.Normalize(*norm)])
     out = []
     with torch.no_grad():
         for i in range(0, len(paths), bs):
             x = torch.stack([tf(Image.open(q).convert('RGB')) for q in paths[i:i + bs]]).cuda()
             with torch.autocast('cuda', dtype=torch.float16):
-                out.append(F.normalize(m.forward_features(x)['x_norm_clstoken'].float(), dim=-1).cpu())
+                out.append(F.normalize(fwd(x).float(), dim=-1).cpu())
     del m
     torch.cuda.empty_cache()
     return torch.cat(out)
@@ -151,23 +181,55 @@ class ZSMatch3(TextMatch):
         assert self.zs_teacher in ('proto', 'linear')
         self.zs_space = args.zs_space; self.zs_dproto = int(args.zs_dproto)
         assert self.zs_space in ('clip', 'dino')
+        self.zs_filter, self.zs_lb_in_proto = args.zs_filter, bool(args.zs_lb_in_proto)
+        self.zs_calib, self.zs_refine_stop, self.zs_knn = args.zs_calib, int(args.zs_refine_stop), int(args.zs_knn)
+        self.zs_birth, self.zs_refine_space = args.zs_birth, args.zs_refine_space
+        assert self.zs_filter in ('median', 'all', 'top25') and self.zs_calib in ('match', 'fixed', 'student')
+        assert self.zs_birth in ('clip', 'dino') and self.zs_refine_space in ('clip', 'student')
+        assert self.zs_birth == 'clip' or self.zs_space == 'dino', 'zs_birth=dino needs zs_space=dino'
+        assert self.zs_refine_space == 'clip' or self.zs_space == 'clip', 'zs_refine_space=student needs zs_space=clip'
+        self.zs_kappa0 = zp.max(1).values.mean().item()   # CLIP zero-shot mean max-prob (a scalar, no labels)
+        self.stu_maxp = None
         if self.zs_space == 'dino':  # refine the teacher in a feature space with different (self-supervised) pretraining
             lb = self.dataset_dict['train_lb']
-            self.zs_demb = dino_embeddings(list(ulb.data)).cuda(self.gpu)
-            self.zs_lb_demb = dino_embeddings(list(lb.data)).cuda(self.gpu)
+            self.zs_demb = dino_embeddings(list(ulb.data), name=args.zs_foreign).cuda(self.gpu)
+            self.zs_lb_demb = dino_embeddings(list(lb.data), name=args.zs_foreign).cuda(self.gpu)
             self.zs_lb_dy = torch.as_tensor(np.asarray(lb.targets), dtype=torch.long).cuda(self.gpu)
+            if self.zs_birth == 'dino':  # teacher born from labelled-only foreign prototypes (no class names)
+                C = self.zs_p.shape[1]
+                Wb = torch.stack([F.normalize(self.zs_lb_demb[self.zs_lb_dy == c].mean(0), dim=0) for c in range(C)])
+                self.zs_p = self.calibrate(self.zs_demb @ Wb.T, self.zs_kappa0)
         self.zs_balance = bool(args.zs_balance)
         if self.zs_balance:  # class-balanced teacher (Sinkhorn, uniform class marginals; offline val 53.9 -> 59.3 @200)
             self.zs_p = self.sinkhorn(self.zs_p)
         if self.zs_lp_alpha > 0:  # smoothed teacher from the start (offline val: 53.9 -> 58.5 at 200 labels)
             self.zs_p = self.propagate(self.zs_p)
         n = len(ulb.data)
+        if self.zs_refine_space == 'student':  # student features mapped by the frozen CLIP projection; unseen = witness
+            self.stu_mem = self.zs_emb.clone()
         self.pl_mem = torch.full((n,), -1, dtype=torch.long, device=self.zs_p.device)
         self.conf_mem = torch.zeros(n, device=self.zs_p.device)
         self.ulb_targets = torch.as_tensor(np.asarray(ulb.targets), dtype=torch.long).cuda(self.gpu)
         zacc = (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item()
         self.print_fn('zsmatch: mode=%s alpha=%.2f zero-shot view on %d unlabeled images, acc %.4f (logging only)'
                       % (self.zs_mode, self.zs_alpha, len(ulb.data), zacc))
+
+    def _keep(self, c):
+        """Unlabelled images used for class c's prototype (zs_filter): confidence >= median (default), all, top 25%."""
+        sel = (self.pl_mem == c).nonzero().squeeze(1)
+        if sel.numel() == 0 or self.zs_filter == 'all':
+            return sel
+        cf = self.conf_mem[sel]
+        return sel[cf >= (cf.median() if self.zs_filter == 'median' else cf.quantile(0.75))]
+
+    @staticmethod
+    @torch.no_grad()
+    def calibrate(cos, target, lo=1.0, hi=1000.0):
+        """softmax(t * cos) with t found by bisection so that the mean max-prob equals target (argmax unchanged)."""
+        for _ in range(40):
+            t = (lo * hi) ** 0.5
+            lo, hi = (t, hi) if (t * cos).softmax(-1).max(-1).values.mean().item() < target else (lo, t)
+        return (t * cos).softmax(-1)
 
     @staticmethod
     @torch.no_grad()
@@ -253,28 +315,27 @@ class ZSMatch3(TextMatch):
     def refine_teacher(self):
         C = self.zs_T.shape[0]
         W = self.zs_T.clone(); used = 0
+        E = self.stu_mem if self.zs_refine_space == 'student' else self.zs_emb
         for c in range(C):
-            sel = self.pl_mem == c
-            if sel.sum() == 0:
+            keep = self._keep(c)
+            if keep.numel() == 0:
                 continue
-            cf = self.conf_mem[sel]
-            keep = sel.nonzero().squeeze(1)[cf >= cf.median()]
-            W[c] = F.normalize(F.normalize(self.zs_T[c], dim=0) + F.normalize(self.zs_emb[keep].mean(0), dim=0), dim=0)
+            W[c] = F.normalize(F.normalize(self.zs_T[c], dim=0) + F.normalize(E[keep].mean(0), dim=0), dim=0)
             used += 1
-        self.zs_p = (100.0 * self.zs_emb @ W.T).softmax(-1)
+        self.zs_p = (100.0 * E @ W.T).softmax(-1)
         if getattr(self, 'zs_space', 'clip') == 'dino':
             cacc = (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item()
-            target = self.zs_p.max(1).values.mean().item()
+            target = self.zs_p.max(1).values.mean().item() if self.zs_birth == 'clip' else self.zs_kappa0
+            if self.zs_calib == 'student' and self.stu_maxp is not None:
+                target = self.stu_maxp
             Wd = torch.zeros(C, self.zs_demb.shape[1], device=self.zs_demb.device)
             for c in range(C):
                 v = torch.zeros(self.zs_demb.shape[1], device=self.zs_demb.device)
                 lbc = self.zs_lb_dy == c
-                if lbc.any():
+                if self.zs_lb_in_proto and lbc.any():
                     v = v + F.normalize(self.zs_lb_demb[lbc].mean(0), dim=0)
-                sel = self.pl_mem == c
-                if sel.sum() > 0:
-                    cf = self.conf_mem[sel]
-                    keep = sel.nonzero().squeeze(1)[cf >= cf.median()]
+                keep = self._keep(c)
+                if keep.numel() > 0:
                     v = v + F.normalize(self.zs_demb[keep].mean(0), dim=0)
                 Wd[c] = F.normalize(v, dim=0)
             if getattr(self, 'zs_fusew', 'fixed') == 'reliab':  # label-free wrt ulb/val: LABELED images, ulb-only protos
@@ -287,6 +348,20 @@ class ZSMatch3(TextMatch):
                         Wu[c] = F.normalize(self.zs_demb[keep].mean(0), dim=0)
                 self.rel_at = ((self.zs_lb_demb @ Wu.T).argmax(1) == self.zs_lb_dy).float().mean().item()
             cosm = self.zs_demb @ Wd.T
+            if self.zs_knn > 0:  # capacity ablation: mean of the k most similar class members (self excluded)
+                km = torch.full_like(cosm, -2.0)
+                for c in range(C):
+                    keep = self._keep(c)
+                    S = self.zs_demb @ self.zs_demb[keep].T
+                    S[keep, torch.arange(len(keep), device=S.device)] = -2.0
+                    if self.zs_lb_in_proto:
+                        S = torch.cat([S, self.zs_demb @ self.zs_lb_demb[self.zs_lb_dy == c].T], 1)
+                    if S.shape[1] > 0:
+                        km[:, c] = S.topk(min(self.zs_knn, S.shape[1]), dim=1).values.mean(1)
+                self.print_fn('zsmatch knn @%d: k=%d, ncm acc %.4f -> knn acc %.4f (logging only)'
+                              % (self.it, self.zs_knn, (cosm.argmax(1) == self.ulb_targets).float().mean().item(),
+                                 (km.argmax(1) == self.ulb_targets).float().mean().item()))
+                cosm = km
             if int(getattr(self, 'zs_dproto', 1)) > 1:
                 K = int(self.zs_dproto); g = torch.Generator(device='cpu').manual_seed(0)
                 cm = torch.full_like(cosm, -2.0)
@@ -308,7 +383,7 @@ class ZSMatch3(TextMatch):
                               % (self.it, K, (cosm.argmax(1) == self.ulb_targets).float().mean().item(),
                                  (cm.argmax(1) == self.ulb_targets).float().mean().item()))
                 cosm = cm
-            lo, hi = 1.0, 1000.0  # temperature matched to the CLIP-space teacher's mean max-prob (no labels)
+            lo, hi = (100.0, 100.0) if self.zs_calib == 'fixed' else (1.0, 1000.0)  # matched to the CLIP-space mean max-prob
             for _ in range(40):
                 t = (lo * hi) ** 0.5
                 lo, hi = (t, hi) if (t * cosm).softmax(-1).max(-1).values.mean().item() < target else (lo, t)
@@ -332,7 +407,8 @@ class ZSMatch3(TextMatch):
                           % (self.it, self.rel_at, self.rel_agree, getattr(self, 'rel_as', None), self.rel_a))
 
     def train_step(self, x_lb, y_lb, idx_ulb, x_ulb_w, x_ulb_s):
-        if self.zs_refine_every > 0 and self.it > 0 and self.it % self.zs_refine_every == 0:
+        if self.zs_refine_every > 0 and self.it > 0 and self.it % self.zs_refine_every == 0 and \
+                (self.zs_refine_stop <= 0 or self.it <= self.zs_refine_stop):
             self.refine_teacher()
         num_lb = y_lb.shape[0]
         projected_text_embeds_bank = self.model.module.projector(text_embs=self.text_embeddings_bank)
@@ -359,6 +435,12 @@ class ZSMatch3(TextMatch):
             # ---- zsmatch: frozen zero-shot view ----
             p_zs = self.zs_p[idx_ulb]
             lw = logits_x_ulb_w.detach().float()
+            with torch.no_grad():
+                if self.zs_refine_space == 'student':
+                    self.stu_mem[idx_ulb] = F.normalize(feats_x_ulb_w.detach().float() @ self.zs_P, dim=-1).to(self.stu_mem.dtype)
+                if self.zs_calib == 'student':
+                    mp = lw.softmax(-1).max(-1).values.mean().item()
+                    self.stu_maxp = mp if self.stu_maxp is None else 0.99 * self.stu_maxp + 0.01 * mp
             if self.zs_mode in ('fuse', 'fuse_gate'):
                 lc, lz = lw.log_softmax(-1), torch.log(p_zs + 1e-8)
                 if self.zs_fusew == 'entropy':
@@ -467,4 +549,12 @@ class ZSMatch3(TextMatch):
             SSL_Argument('--zs_teacher', str, 'proto'),
             SSL_Argument('--zs_dproto', int, 1),
             SSL_Argument('--zs_space', str, 'clip'),
+            SSL_Argument('--zs_foreign', str, 'dinov2_b'),
+            SSL_Argument('--zs_filter', str, 'median'),
+            SSL_Argument('--zs_lb_in_proto', int, 1),
+            SSL_Argument('--zs_calib', str, 'match'),
+            SSL_Argument('--zs_refine_stop', int, 0),
+            SSL_Argument('--zs_knn', int, 0),
+            SSL_Argument('--zs_birth', str, 'clip'),
+            SSL_Argument('--zs_refine_space', str, 'clip'),
         ]

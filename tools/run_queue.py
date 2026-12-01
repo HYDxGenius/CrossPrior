@@ -26,6 +26,10 @@ if a.runs:
 elif a.groups:
     g = a.groups.split(','); rows = [r for r in rows if r[1] in g]
 rows.sort(key=lambda r: int(r[2]))                     # stable: manifest order inside a priority
+_noconf = [r[0] for r in rows if not os.path.exists(os.path.join(REPO, 'configs', r[0] + '.yaml'))]
+rows = [r for r in rows if r[0] not in _noconf]      # script / ported-code rows: run by their own tools (REPRODUCE.md)
+if _noconf:
+    print(f'{len(_noconf)} manifest rows have no train.py config (script / port rows) and are skipped here', flush=True)
 LOG = os.path.join(REPO, 'logs'); SITE = os.path.join(REPO, 'configs_site'); SAVE = os.path.join(REPO, 'code', 'saved_models', 'cub_ssl_bench')
 os.makedirs(LOG, exist_ok=True); os.makedirs(SITE, exist_ok=True)
 

@@ -121,78 +121,233 @@ abI_A4K2048_cub_200_s0	P3_ablation_ICME	3
 abI_A4K512_cub_200_s0	P3_ablation_ICME	3			
 abI_A4a03_cub_200_s0	P3_ablation_ICME	3			
 abI_A4a07_cub_200_s0	P3_ablation_ICME	3			
-zs3dino_last_cub_200_s0	Q1_main_crossprior	4	75.8	74.3	site-A (A10)
-zs3dino_last_cub_200_s1	Q1_main_crossprior	4	76.2	76.1	site-A (A10)
-zs3dino_last_cub_200_s2	Q1_main_crossprior	4	77.4	77.3	site-A (A10)
-zs3dino_last_cub_400_s0	Q1_main_crossprior	4	79.6	79.6	site-A (A10)
-zs3dino_last_cub_400_s1	Q1_main_crossprior	4	80.1	80.1	site-A (A10)
-zs3dino_last_cub_400_s2	Q1_main_crossprior	4	80.1	80.1	site-A (A10)
-zs3dino_last_cub_1000_s0	Q1_main_crossprior	4	83.0	82.9	site-A (A10)
-zs3dino_last_cub_1000_s1	Q1_main_crossprior	4	85.0	84.7	site-A (A10)
-zs3dino_last_cub_1000_s2	Q1_main_crossprior	4	82.1	82.0	site-A (A10)
-zs3dino_last_cars_196_s0	Q1_main_crossprior	4			
-zs3dino_last_cars_196_s1	Q1_main_crossprior	4			
-zs3dino_last_cars_196_s2	Q1_main_crossprior	4			
-zs3dino_last_cars_392_s0	Q1_main_crossprior	4			
-zs3dino_last_cars_392_s1	Q1_main_crossprior	4			
-zs3dino_last_cars_392_s2	Q1_main_crossprior	4			
-zs3dino_last_cars_980_s0	Q1_main_crossprior	4			
-zs3dino_last_cars_980_s1	Q1_main_crossprior	4			
-zs3dino_last_cars_980_s2	Q1_main_crossprior	4			
-zs3dino_last_aircraft_100_s0	Q1_main_crossprior	4			
-zs3dino_last_aircraft_100_s1	Q1_main_crossprior	4			
-zs3dino_last_aircraft_100_s2	Q1_main_crossprior	4			
-zs3dino_last_aircraft_200_s0	Q1_main_crossprior	4			
-zs3dino_last_aircraft_200_s1	Q1_main_crossprior	4			
-zs3dino_last_aircraft_200_s2	Q1_main_crossprior	4			
-zs3dino_last_aircraft_500_s0	Q1_main_crossprior	4			
-zs3dino_last_aircraft_500_s1	Q1_main_crossprior	4			
-zs3dino_last_aircraft_500_s2	Q1_main_crossprior	4			
-zs3dino_last_food_101_s0	Q1_main_crossprior	4			
-zs3dino_last_food_101_s1	Q1_main_crossprior	4			
-zs3dino_last_food_101_s2	Q1_main_crossprior	4			
-zs3dino_last_food_202_s0	Q1_main_crossprior	4			
-zs3dino_last_food_202_s1	Q1_main_crossprior	4			
-zs3dino_last_food_202_s2	Q1_main_crossprior	4			
-zs3dino_last_food_505_s0	Q1_main_crossprior	4			
-zs3dino_last_food_505_s1	Q1_main_crossprior	4			
-zs3dino_last_food_505_s2	Q1_main_crossprior	4			
-zs3dino_last_semiaves_3959_s0	Q1_main_crossprior	4			
-zs3dino_last_semiaves_3959_s1	Q1_main_crossprior	4			
-zs3dino_last_semiaves_3959_s2	Q1_main_crossprior	4			
-abJ_B6ent_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B6ent_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B6rel_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B6rel_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B6gate_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B6gate_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B6tonly_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B6tonly_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B7mp3_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B7mp3_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B8K512_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B8K512_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B8K2048_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B8K2048_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_B8K4096_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_B8K4096_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_Sa03_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_Sa03_cub_400_s0	Q2_ablation_IJCV	5			
-abJ_Sa07_cub_200_s0	Q2_ablation_IJCV	5			
-abJ_Sa07_cub_400_s0	Q2_ablation_IJCV	5			
-zs3dino_last_cub_600_s0	Q3_budget_curve	6			
-zs3bal_last_cub_600_s0	Q3_budget_curve	6	81.7	81.7	site-A (A10)
-svb_last_cub_600_s0	Q3_budget_curve	6	76.7	76.6	site-A (A10)
-fm_last_cub_600_s0	Q3_budget_curve	6			
-zs3dino_last_cub_800_s0	Q3_budget_curve	6	82.4	81.9	site-A (A10)
-zs3bal_last_cub_800_s0	Q3_budget_curve	6	81.2	81.2	site-A (A10)
-svb_last_cub_800_s0	Q3_budget_curve	6	79.5	79.0	site-A (A10)
-fm_last_cub_800_s0	Q3_budget_curve	6	77.4	77.4	site-A (A10)
-zs3dino_last_cub_1600_s0	Q3_budget_curve	6			
-zs3bal_last_cub_1600_s0	Q3_budget_curve	6	84.4	84.4	site-A (A10)
-svb_last_cub_1600_s0	Q3_budget_curve	6	84.2	84.2	site-A (A10)
-fm_last_cub_1600_s0	Q3_budget_curve	6	82.9	82.1	site-A (A10)
-zs3dino_last_cub_2000_s0	Q3_budget_curve	6			
-zs3bal_last_cub_2000_s0	Q3_budget_curve	6	85.0	84.9	site-A (A10)
-svb_last_cub_2000_s0	Q3_budget_curve	6	84.7	83.7	site-A (A10)
-fm_last_cub_2000_s0	Q3_budget_curve	6			
+zs3dino_last_cub_200_s0	Q1_main_crossprior	8	75.8	74.3	site-A (A10)
+zs3dino_last_cub_200_s1	Q1_main_crossprior	8	76.2	76.1	site-A (A10)
+zs3dino_last_cub_200_s2	Q1_main_crossprior	8	77.4	77.3	site-A (A10)
+zs3dino_last_cub_400_s0	Q1_main_crossprior	8	79.6	79.6	site-A (A10)
+zs3dino_last_cub_400_s1	Q1_main_crossprior	8	80.1	80.1	site-A (A10)
+zs3dino_last_cub_400_s2	Q1_main_crossprior	8	80.1	80.1	site-A (A10)
+zs3dino_last_cub_1000_s0	Q1_main_crossprior	8	83.0	82.9	site-A (A10)
+zs3dino_last_cub_1000_s1	Q1_main_crossprior	8	85.0	84.7	site-A (A10)
+zs3dino_last_cub_1000_s2	Q1_main_crossprior	8	82.1	82.0	site-A (A10)
+zs3dino_last_cars_196_s0	Q1_main_crossprior	8			
+zs3dino_last_cars_196_s1	Q1_main_crossprior	8			
+zs3dino_last_cars_196_s2	Q1_main_crossprior	8			
+zs3dino_last_cars_392_s0	Q1_main_crossprior	8			
+zs3dino_last_cars_392_s1	Q1_main_crossprior	8			
+zs3dino_last_cars_392_s2	Q1_main_crossprior	8			
+zs3dino_last_cars_980_s0	Q1_main_crossprior	8			
+zs3dino_last_cars_980_s1	Q1_main_crossprior	8			
+zs3dino_last_cars_980_s2	Q1_main_crossprior	8			
+zs3dino_last_aircraft_100_s0	Q1_main_crossprior	8			
+zs3dino_last_aircraft_100_s1	Q1_main_crossprior	8			
+zs3dino_last_aircraft_100_s2	Q1_main_crossprior	8			
+zs3dino_last_aircraft_200_s0	Q1_main_crossprior	8			
+zs3dino_last_aircraft_200_s1	Q1_main_crossprior	8			
+zs3dino_last_aircraft_200_s2	Q1_main_crossprior	8			
+zs3dino_last_aircraft_500_s0	Q1_main_crossprior	8			
+zs3dino_last_aircraft_500_s1	Q1_main_crossprior	8			
+zs3dino_last_aircraft_500_s2	Q1_main_crossprior	8			
+zs3dino_last_food_101_s0	Q1_main_crossprior	8			
+zs3dino_last_food_101_s1	Q1_main_crossprior	8			
+zs3dino_last_food_101_s2	Q1_main_crossprior	8			
+zs3dino_last_food_202_s0	Q1_main_crossprior	8			
+zs3dino_last_food_202_s1	Q1_main_crossprior	8			
+zs3dino_last_food_202_s2	Q1_main_crossprior	8			
+zs3dino_last_food_505_s0	Q1_main_crossprior	8			
+zs3dino_last_food_505_s1	Q1_main_crossprior	8			
+zs3dino_last_food_505_s2	Q1_main_crossprior	8			
+zs3dino_last_semiaves_3959_s0	Q1_main_crossprior	8			
+zs3dino_last_semiaves_3959_s1	Q1_main_crossprior	8			
+zs3dino_last_semiaves_3959_s2	Q1_main_crossprior	8			
+abJ_B6ent_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B6ent_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B6rel_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B6rel_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B6gate_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B6gate_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B6tonly_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B6tonly_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B7mp3_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B7mp3_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B8K512_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B8K512_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B8K2048_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B8K2048_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_B8K4096_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_B8K4096_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_Sa03_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_Sa03_cub_400_s0	Q2_ablation_IJCV	9			
+abJ_Sa07_cub_200_s0	Q2_ablation_IJCV	9			
+abJ_Sa07_cub_400_s0	Q2_ablation_IJCV	9			
+zs3dino_last_cub_600_s0	Q3_budget_curve	10			
+zs3bal_last_cub_600_s0	Q3_budget_curve	10	81.7	81.7	site-A (A10)
+svb_last_cub_600_s0	Q3_budget_curve	10	76.7	76.6	site-A (A10)
+fm_last_cub_600_s0	Q3_budget_curve	10			
+zs3dino_last_cub_800_s0	Q3_budget_curve	10	82.4	81.9	site-A (A10)
+zs3bal_last_cub_800_s0	Q3_budget_curve	10	81.2	81.2	site-A (A10)
+svb_last_cub_800_s0	Q3_budget_curve	10	79.5	79.0	site-A (A10)
+fm_last_cub_800_s0	Q3_budget_curve	10	77.4	77.4	site-A (A10)
+zs3dino_last_cub_1600_s0	Q3_budget_curve	10			
+zs3bal_last_cub_1600_s0	Q3_budget_curve	10	84.4	84.4	site-A (A10)
+svb_last_cub_1600_s0	Q3_budget_curve	10	84.2	84.2	site-A (A10)
+fm_last_cub_1600_s0	Q3_budget_curve	10	82.9	82.1	site-A (A10)
+zs3dino_last_cub_2000_s0	Q3_budget_curve	10			
+zs3bal_last_cub_2000_s0	Q3_budget_curve	10	85.0	84.9	site-A (A10)
+svb_last_cub_2000_s0	Q3_budget_curve	10	84.7	83.7	site-A (A10)
+fm_last_cub_2000_s0	Q3_budget_curve	10			
+full_last_cub_200_s0	P4_supervised	4			
+full_last_cars_196_s0	P4_supervised	4			
+full_last_aircraft_100_s0	P4_supervised	4			
+full_last_food_101_s0	P4_supervised	4			
+full_last_semiaves_3959_s0	P4_supervised	4			
+abI_A2b_cub_200_s0	P5_ablation_ICME_extra	5			
+abI_A2b_cub_400_s0	P5_ablation_ICME_extra	5			
+abI_A4nofilt_cub_200_s0	P5_ablation_ICME_extra	5			
+abI_A1r2_cars_196_s0	P5_ablation_ICME_extra	5			
+abI_A1r3_cars_196_s0	P5_ablation_ICME_extra	5			
+abI_A1r4_cars_196_s0	P5_ablation_ICME_extra	5			
+abJ_B1birth_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B1birth_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B2ii_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B2ii_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B2iv_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B2iv_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B4fixed_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B4fixed_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B4student_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B4student_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5all_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5all_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5top25_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5top25_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5nolb_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B5nolb_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B7knn10_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B7knn10_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B8once4k_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B8once4k_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3dinov2s_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3dinov2s_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3dinov2l_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3dinov2l_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3clipb16_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3clipb16_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3clipl14_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3clipl14_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3vitbsup_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3vitbsup_cub_400_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3maeb_cub_200_s0	Q4_ablation_IJCV_extra	11			
+abJ_B3maeb_cub_400_s0	Q4_ablation_IJCV_extra	11			
+zs3dino_cls_cub_200_s0	Q5_backbone_cls	12			
+zs3dino_cls_cars_196_s0	Q5_backbone_cls	12			
+zs3bal_cls_cub_200_s0	Q5_backbone_cls	12			
+zs3bal_cls_cars_196_s0	Q5_backbone_cls	12			
+fm_cls_cub_200_s0	Q5_backbone_cls	12			
+fm_cls_cars_196_s0	Q5_backbone_cls	12			
+svb_cls_cub_200_s0	Q5_backbone_cls	12			
+svb_cls_cars_196_s0	Q5_backbone_cls	12			
+clipzs_cub_200_s0	P6_clip_script	6			
+clipLP_cub_200_s0	P6_clip_script	6			
+clipzs_cub_400_s0	P6_clip_script	6			
+clipLP_cub_400_s0	P6_clip_script	6			
+clipzs_cub_1000_s0	P6_clip_script	6			
+clipLP_cub_1000_s0	P6_clip_script	6			
+clipzs_cars_196_s0	P6_clip_script	6			
+clipLP_cars_196_s0	P6_clip_script	6			
+clipzs_cars_392_s0	P6_clip_script	6			
+clipLP_cars_392_s0	P6_clip_script	6			
+clipzs_cars_980_s0	P6_clip_script	6			
+clipLP_cars_980_s0	P6_clip_script	6			
+clipzs_aircraft_100_s0	P6_clip_script	6			
+clipLP_aircraft_100_s0	P6_clip_script	6			
+clipzs_aircraft_200_s0	P6_clip_script	6			
+clipLP_aircraft_200_s0	P6_clip_script	6			
+clipzs_aircraft_500_s0	P6_clip_script	6			
+clipLP_aircraft_500_s0	P6_clip_script	6			
+clipzs_food_101_s0	P6_clip_script	6			
+clipLP_food_101_s0	P6_clip_script	6			
+clipzs_food_202_s0	P6_clip_script	6			
+clipLP_food_202_s0	P6_clip_script	6			
+clipzs_food_505_s0	P6_clip_script	6			
+clipLP_food_505_s0	P6_clip_script	6			
+clipzs_semiaves_3959_s0	P6_clip_script	6			
+clipLP_semiaves_3959_s0	P6_clip_script	6			
+finessl_cub_200_s0	P7_port_official	7			
+finessl_cub_400_s0	P7_port_official	7			
+finessl_cub_1000_s0	P7_port_official	7			
+finessl_cars_196_s0	P7_port_official	7			
+finessl_cars_392_s0	P7_port_official	7			
+finessl_cars_980_s0	P7_port_official	7			
+finessl_aircraft_100_s0	P7_port_official	7			
+finessl_aircraft_200_s0	P7_port_official	7			
+finessl_aircraft_500_s0	P7_port_official	7			
+finessl_food_101_s0	P7_port_official	7			
+finessl_food_202_s0	P7_port_official	7			
+finessl_food_505_s0	P7_port_official	7			
+finessl_semiaves_3959_s0	P7_port_official	7			
+tipadapterF_cub_200_s0	P7_port_official	7			
+tipadapterF_cub_400_s0	P7_port_official	7			
+tipadapterF_cub_1000_s0	P7_port_official	7			
+tipadapterF_cars_196_s0	P7_port_official	7			
+tipadapterF_cars_392_s0	P7_port_official	7			
+tipadapterF_cars_980_s0	P7_port_official	7			
+tipadapterF_aircraft_100_s0	P7_port_official	7			
+tipadapterF_aircraft_200_s0	P7_port_official	7			
+tipadapterF_aircraft_500_s0	P7_port_official	7			
+tipadapterF_food_101_s0	P7_port_official	7			
+tipadapterF_food_202_s0	P7_port_official	7			
+tipadapterF_food_505_s0	P7_port_official	7			
+tipadapterF_semiaves_3959_s0	P7_port_official	7			
+cliplora_cub_200_s0	P7_port_official	7			
+cliplora_cub_400_s0	P7_port_official	7			
+cliplora_cub_1000_s0	P7_port_official	7			
+cliplora_cars_196_s0	P7_port_official	7			
+cliplora_cars_392_s0	P7_port_official	7			
+cliplora_cars_980_s0	P7_port_official	7			
+cliplora_aircraft_100_s0	P7_port_official	7			
+cliplora_aircraft_200_s0	P7_port_official	7			
+cliplora_aircraft_500_s0	P7_port_official	7			
+cliplora_food_101_s0	P7_port_official	7			
+cliplora_food_202_s0	P7_port_official	7			
+cliplora_food_505_s0	P7_port_official	7			
+cliplora_semiaves_3959_s0	P7_port_official	7			
+transclip_cub_200_s0	P7_port_official	7			
+transclip_cub_400_s0	P7_port_official	7			
+transclip_cub_1000_s0	P7_port_official	7			
+transclip_cars_196_s0	P7_port_official	7			
+transclip_cars_392_s0	P7_port_official	7			
+transclip_cars_980_s0	P7_port_official	7			
+transclip_aircraft_100_s0	P7_port_official	7			
+transclip_aircraft_200_s0	P7_port_official	7			
+transclip_aircraft_500_s0	P7_port_official	7			
+transclip_food_101_s0	P7_port_official	7			
+transclip_food_202_s0	P7_port_official	7			
+transclip_food_505_s0	P7_port_official	7			
+transclip_semiaves_3959_s0	P7_port_official	7			
+debiaspl_cub_200_s0	P8_port_lowprio	13			
+debiaspl_cub_400_s0	P8_port_lowprio	13			
+debiaspl_cub_1000_s0	P8_port_lowprio	13			
+debiaspl_cars_196_s0	P8_port_lowprio	13			
+debiaspl_cars_392_s0	P8_port_lowprio	13			
+debiaspl_cars_980_s0	P8_port_lowprio	13			
+debiaspl_aircraft_100_s0	P8_port_lowprio	13			
+debiaspl_aircraft_200_s0	P8_port_lowprio	13			
+debiaspl_aircraft_500_s0	P8_port_lowprio	13			
+debiaspl_food_101_s0	P8_port_lowprio	13			
+debiaspl_food_202_s0	P8_port_lowprio	13			
+debiaspl_food_505_s0	P8_port_lowprio	13			
+debiaspl_semiaves_3959_s0	P8_port_lowprio	13			
+zeromatch_cub_200_s0	P8_port_lowprio	13			
+zeromatch_cub_400_s0	P8_port_lowprio	13			
+zeromatch_cub_1000_s0	P8_port_lowprio	13			
+zeromatch_cars_196_s0	P8_port_lowprio	13			
+zeromatch_cars_392_s0	P8_port_lowprio	13			
+zeromatch_cars_980_s0	P8_port_lowprio	13			
+zeromatch_aircraft_100_s0	P8_port_lowprio	13			
+zeromatch_aircraft_200_s0	P8_port_lowprio	13			
+zeromatch_aircraft_500_s0	P8_port_lowprio	13			
+zeromatch_food_101_s0	P8_port_lowprio	13			
+zeromatch_food_202_s0	P8_port_lowprio	13			
+zeromatch_food_505_s0	P8_port_lowprio	13			
+zeromatch_semiaves_3959_s0	P8_port_lowprio	13			
