@@ -152,3 +152,10 @@ visulize.ipynb
 visulize2.ipynb
 visulize.ipynb
 visulize.ipynb
+
+# labelled-index caches define the labelled splits: tracked on purpose
+!data/
+data/*
+!data/*/
+!data/*/labeled_idx/
+!data/*/labeled_idx/*.npy
