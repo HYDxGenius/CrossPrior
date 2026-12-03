@@ -185,8 +185,9 @@ class ZSMatch3(TextMatch):
         self.zs_calib, self.zs_refine_stop, self.zs_knn = args.zs_calib, int(args.zs_refine_stop), int(args.zs_knn)
         self.zs_birth, self.zs_refine_space = args.zs_birth, args.zs_refine_space
         assert self.zs_filter in ('median', 'all', 'top25') and self.zs_calib in ('match', 'fixed', 'student')
-        assert self.zs_birth in ('clip', 'dino') and self.zs_refine_space in ('clip', 'student')
-        assert self.zs_birth == 'clip' or self.zs_space == 'dino', 'zs_birth=dino needs zs_space=dino'
+        self.zs_alpha_sched = getattr(args, 'zs_alpha_sched', 'fixed')
+        assert self.zs_birth in ('clip', 'dino', 'joint') and self.zs_refine_space in ('clip', 'student')
+        assert self.zs_birth == 'clip' or self.zs_space == 'dino', 'zs_birth=dino/joint needs zs_space=dino'
         assert self.zs_refine_space == 'clip' or self.zs_space == 'clip', 'zs_refine_space=student needs zs_space=clip'
         self.zs_kappa0 = zp.max(1).values.mean().item()   # CLIP zero-shot mean max-prob (a scalar, no labels)
         self.stu_maxp = None
@@ -195,10 +196,14 @@ class ZSMatch3(TextMatch):
             self.zs_demb = dino_embeddings(list(ulb.data), name=args.zs_foreign).cuda(self.gpu)
             self.zs_lb_demb = dino_embeddings(list(lb.data), name=args.zs_foreign).cuda(self.gpu)
             self.zs_lb_dy = torch.as_tensor(np.asarray(lb.targets), dtype=torch.long).cuda(self.gpu)
-            if self.zs_birth == 'dino':  # teacher born from labelled-only foreign prototypes (no class names)
+            if self.zs_birth in ('dino', 'joint'):  # dino: born from labelled-only foreign prototypes (no class names)
                 C = self.zs_p.shape[1]
                 Wb = torch.stack([F.normalize(self.zs_lb_demb[self.zs_lb_dy == c].mean(0), dim=0) for c in range(C)])
-                self.zs_p = self.calibrate(self.zs_demb @ Wb.T, self.zs_kappa0)
+                pd = self.calibrate(self.zs_demb @ Wb.T, self.zs_kappa0)
+                if self.zs_birth == 'joint':  # joint: product of the language zero-shot and the foreign-prototype dists
+                    pd = self.calibrate(torch.log(self.zs_p.float() + 1e-8) + torch.log(pd.float() + 1e-8),
+                                        self.zs_kappa0).to(self.zs_p.dtype)
+                self.zs_p = pd
         self.zs_balance = bool(args.zs_balance)
         if self.zs_balance:  # class-balanced teacher (Sinkhorn, uniform class marginals; offline val 53.9 -> 59.3 @200)
             self.zs_p = self.sinkhorn(self.zs_p)
@@ -406,6 +411,23 @@ class ZSMatch3(TextMatch):
             self.print_fn('zsmatch reliab @%d: a_t_hat %.4f (labeled, ulb-only protos), agree_ema %s, a_s_hat %s, fusion a %.3f'
                           % (self.it, self.rel_at, self.rel_agree, getattr(self, 'rel_as', None), self.rel_a))
 
+    def fuse_alpha(self):
+        """Teacher weight a of the fused PL (zs_alpha_sched). fixed: zs_alpha. step:I:A0: A0 before iteration I, zs_alpha after.
+        lin:I0:I1:A0: A0 until I0, linear to zs_alpha at I1. off:I: zs_alpha until I, 0 after (teacher retired from the PL)."""
+        s = self.zs_alpha_sched
+        if s == 'fixed':
+            return self.zs_alpha
+        k = s.split(':')
+        if k[0] == 'step':
+            return float(k[2]) if self.it < int(k[1]) else self.zs_alpha
+        if k[0] == 'lin':
+            i0, i1, a0 = int(k[1]), int(k[2]), float(k[3])
+            r = min(max((self.it - i0) / max(i1 - i0, 1), 0.0), 1.0)
+            return a0 + r * (self.zs_alpha - a0)
+        if k[0] == 'off':
+            return self.zs_alpha if self.it < int(k[1]) else 0.0
+        raise ValueError(s)
+
     def train_step(self, x_lb, y_lb, idx_ulb, x_ulb_w, x_ulb_s):
         if self.zs_refine_every > 0 and self.it > 0 and self.it % self.zs_refine_every == 0 and \
                 (self.zs_refine_stop <= 0 or self.it <= self.zs_refine_stop):
@@ -457,7 +479,7 @@ class ZSMatch3(TextMatch):
                         self.rel_as = as_
                     a = self.rel_a
                 else:
-                    a = self.zs_alpha
+                    a = self.fuse_alpha()
                 logits_pl = (1 - a) * lc + a * lz
                 if self.zs_student_head:
                     fs = F.normalize(feats_x_ulb_w.detach().float() @ self.zs_P, dim=-1)
@@ -557,4 +579,5 @@ class ZSMatch3(TextMatch):
             SSL_Argument('--zs_knn', int, 0),
             SSL_Argument('--zs_birth', str, 'clip'),
             SSL_Argument('--zs_refine_space', str, 'clip'),
+            SSL_Argument('--zs_alpha_sched', str, 'fixed'),
         ]
