@@ -180,7 +180,9 @@ class ZSMatch3(TextMatch):
         self.zs_teacher = args.zs_teacher
         assert self.zs_teacher in ('proto', 'linear')
         self.zs_space = args.zs_space; self.zs_dproto = int(args.zs_dproto)
-        assert self.zs_space in ('clip', 'dino')
+        assert self.zs_space in ('clip', 'dino', 'auto')
+        if self.zs_space == 'auto':  # adaptive teacher space, decided once before training from the LABELLED images only
+            self.zs_space = self.choose_space(args, cn, zp, emb, T)
         self.zs_filter, self.zs_lb_in_proto = args.zs_filter, bool(args.zs_lb_in_proto)
         self.zs_calib, self.zs_refine_stop, self.zs_knn = args.zs_calib, int(args.zs_refine_stop), int(args.zs_knn)
         self.zs_birth, self.zs_refine_space = args.zs_birth, args.zs_refine_space
@@ -218,6 +220,35 @@ class ZSMatch3(TextMatch):
         zacc = (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item()
         self.print_fn('zsmatch: mode=%s alpha=%.2f zero-shot view on %d unlabeled images, acc %.4f (logging only)'
                       % (self.zs_mode, self.zs_alpha, len(ulb.data), zacc))
+
+    @torch.no_grad()
+    def choose_space(self, args, cn, zp, emb, T):
+        """zs_space=auto: pseudo-label the unlabelled pool with the (balanced) CLIP zero-shot teacher, keep the
+        above-median-confidence images per class, build ULB-ONLY prototypes in the CLIP space (t_c + mean image emb, as
+        refine_teacher) and in the foreign space (mean DINO emb), and keep the space whose nearest-prototype classifier
+        is more accurate on the labelled images (never used to build these prototypes). No val/test/ulb labels used."""
+        lb = self.dataset_dict['train_lb']; ulb = self.dataset_dict['train_ulb']
+        _, lemb, _, _ = zero_shot_probs(list(lb.data), [cn[k] for k in sorted(cn)], args.zs_weights, args.zs_prompt,
+                                        args.img_size, args.crop_ratio, prompts=args.zs_prompts, views=args.zs_views)
+        ly = torch.as_tensor(np.asarray(lb.targets), dtype=torch.long)
+        du, dl = dino_embeddings(list(ulb.data), name=args.zs_foreign), dino_embeddings(list(lb.data), name=args.zs_foreign)
+        p0 = self.sinkhorn(zp.float()) if int(args.zs_balance) else zp.float()
+        conf, pl = p0.max(1)
+        Tn = F.normalize(T.float().cpu(), dim=1); E = emb.float().cpu()
+        Wc, Wd = Tn.clone(), torch.zeros(Tn.shape[0], du.shape[1])
+        for c in range(Tn.shape[0]):
+            sel = (pl == c).nonzero().squeeze(1)
+            if sel.numel() == 0:
+                continue
+            keep = sel[conf[sel] >= conf[sel].median()]
+            Wc[c] = F.normalize(Tn[c] + F.normalize(E[keep].mean(0), dim=0), dim=0)
+            Wd[c] = F.normalize(du[keep].float().mean(0), dim=0)
+        ac = ((lemb.float().cpu() @ Wc.T).argmax(1) == ly).float().mean().item()
+        ad = ((dl.float() @ Wd.T).argmax(1) == ly).float().mean().item()
+        space = 'dino' if ad > ac else 'clip'
+        self.print_fn('zsmatch auto space: labelled-set acc of ulb-only prototypes clip %.4f vs %s %.4f -> %s'
+                      % (ac, args.zs_foreign, ad, space))
+        return space
 
     def _keep(self, c):
         """Unlabelled images used for class c's prototype (zs_filter): confidence >= median (default), all, top 25%."""
