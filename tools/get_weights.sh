@@ -2,7 +2,7 @@
 # Fetch the three frozen/initial weights into <repo>/weights and verify them.
 #  last_openai_b_16.pt             student init: LAST-ViT release of CLIP ViT-B/16 (github.com/ChengShiest/LAST-ViT)
 #  dinov2_base.pth                 DINOv2 ViT-B/14 (facebookresearch/dinov2), used only by the CrossPrior teacher
-#  openai_clip_vit_b16_openclip.pt frozen CLIP ViT-B/16 (OpenAI weights through open_clip), the zero-shot witness
+#  openai_clip_vit_b16_openclip.pt frozen CLIP ViT-B/16 (OpenAI weights through open_clip), the zero-shot teacher
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd); W=${FGSSL_WEIGHTS:-$REPO/weights}; mkdir -p "$W"; cd "$W"
 PY=${PY:-python}

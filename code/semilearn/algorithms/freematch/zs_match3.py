@@ -102,7 +102,7 @@ def zero_shot_probs(paths, class_names, weights, prompt, img_size=224, crop_rati
 
 def dino_embeddings(paths, bs=128, name='dinov2_b'):
     """Frozen foreign-prior image embeddings (no text), centre crop 224, L2-normalised. Default: DINOv2-B/14 CLS.
-    Other priors (prior-family ablation): dinov2_s / dinov2_l (DINOv2 CLS), clip_b16 (the witness image tower, same
+    Other priors (prior-family ablation): dinov2_s / dinov2_l (DINOv2 CLS), clip_b16 (the CLIP zero-shot teacher's image tower, same
     prior as the student), clip_l14 (open_clip OpenAI ViT-L/14), vit_b_sup (timm vit_base_patch16_224, supervised
     ImageNet), mae_b (official MAE ViT-B/16 pre-trained encoder, mae_pretrain_vit_base.pth in FGSSL_WEIGHTS)."""
     IMN = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
@@ -212,7 +212,7 @@ class ZSMatch3(TextMatch):
         if self.zs_lp_alpha > 0:  # smoothed teacher from the start (offline val: 53.9 -> 58.5 at 200 labels)
             self.zs_p = self.propagate(self.zs_p)
         n = len(ulb.data)
-        if self.zs_refine_space == 'student':  # student features mapped by the frozen CLIP projection; unseen = witness
+        if self.zs_refine_space == 'student':  # student features mapped by the frozen CLIP projection; unseen = zero-shot teacher
             self.stu_mem = self.zs_emb.clone()
         self.pl_mem = torch.full((n,), -1, dtype=torch.long, device=self.zs_p.device)
         self.conf_mem = torch.zeros(n, device=self.zs_p.device)

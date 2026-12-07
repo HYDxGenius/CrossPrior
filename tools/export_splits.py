@@ -38,7 +38,7 @@ def dump(path, dset):
 
 
 for s in a.settings.split(','):
-    cfg = os.path.join(REPO, 'configs', f'zs3bal_last_{s}_s{a.seed}.yaml')
+    cfg = os.path.join(REPO, 'configs', f'zs3dino_last_{s}_s{a.seed}.yaml')
     o = os.path.join(REPO, 'splits', f'{s}_s{a.seed}'); os.makedirs(o, exist_ok=True)
     dv = build(cfg, 'val')
     dump(f'{o}/lb.txt', dv['train_lb']); dump(f'{o}/ulb.txt', dv['train_ulb']); dump(f'{o}/val.txt', dv['eval'])

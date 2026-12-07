@@ -1,6 +1,6 @@
 """CLIP-only reference rows on the exact splits of the SSL runs (run tools/export_splits.py first):
-  clipzs_<setting>_s0  zero-shot with the frozen witness (open_clip ViT-B/16, OpenAI weights) and the same prompt as
-                       the WitnessMatch config of that setting; no training
+  clipzs_<setting>_s0  zero-shot with the frozen CLIP teacher (open_clip ViT-B/16, OpenAI weights) and the same prompt as
+                       the CrossPrior config of that setting; no training
   clipLP_<setting>_s0  linear probe (CLIP paper protocol): L2-normalised image features of the labelled images,
                        sklearn LogisticRegression (lbfgs), C swept over 10^-6..10^6 and chosen on VALIDATION
 Writes logs/<name>.out (FINAL_METRICS with validation accuracy, as train.py does) and
@@ -58,7 +58,7 @@ def finish(name, val_acc, test_acc, n_test, extra):
 
 for s in a.settings.split(','):
     sp = os.path.join(REPO, 'splits', f'{s}_s0')
-    cfg = yaml.safe_load(open(os.path.join(REPO, 'configs', f'zs3bal_last_{s}_s0.yaml')))
+    cfg = yaml.safe_load(open(os.path.join(REPO, 'configs', f'zs3dino_last_{s}_s0.yaml')))
     prompt = cfg.get('zs_prompt', 'a photo of a {}, a type of bird.')
     sys.argv = ['x']
     from semilearn.datasets import class_names_for

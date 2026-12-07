@@ -17,7 +17,7 @@ test set and writes `SEALED_test.json`. Nothing about that file is printed. Do n
 ## 1. Environment
 
 ```bash
-conda create -n wm python=3.11 -y && conda activate wm
+conda create -n crossprior python=3.11 -y && conda activate crossprior
 pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu128   # match your CUDA
 pip install -r requirements_repro.txt
 ```
@@ -44,7 +44,7 @@ the directories so that `data/semi-aves/{trainval_images,u_train_in,test}/...` m
 ```bash
 python tools/run_queue.py --dry                     # list what will run
 nohup python tools/run_queue.py > queue.log 2>&1 &  # all groups in priority order, all GPUs
-python tools/run_queue.py --groups P1_main_ours     # or a subset
+python tools/run_queue.py --groups Q6_main_auto     # or a subset
 ```
 
 - **Concurrency:** `--per-gpu` is chosen from GPU memory: 1 on 24 GB cards, 2 on 80 GB+ cards. Each run needs about
@@ -77,27 +77,28 @@ cuDNN and data-loader non-determinism remain.
 
 | Group | What | Seeds |
 |---|---|---|
-| P1_main_ours | WitnessMatch on CUB (200/400/1000 labels), Cars (196/392/980), Aircraft (100/200/500), Food-101 (101/202/505), Semi-Aves (official) | 0, 1, 2 |
 | P2_baseline | FreeMatch, SemiVisBooster, FixMatch, FlexMatch, SoftMatch on the same 13 settings; official hyper-parameters, same backbone, schedule and budget | 0 |
-| P3_ablation_ICME | CUB 200/400: component chain (A1), learned vs frozen anchor (A2), how the witness is used (A3); CUB 200: fusion weight and refresh period (A4) | 0 |
 | P4_supervised | fully-supervised upper bound (all train labels minus the val holdout; Semi-Aves: l_train + u_train_in labels), one per dataset | 0 |
-| P5_ablation_ICME_extra | CUB: refresh on student features instead of the frozen witness (A2b, 200/400), no confidence filter (A4, 200); Cars 196: component chain A1 | 0 |
 | P6_clip_script | CLIP zero-shot and CLIP linear probe on the 13 settings, `tools/export_splits.py` then `tools/clip_baselines.py` (not in the queue) | 0 |
-| P7_port_official | FineSSL, Tip-Adapter-F, CLIP-LoRA, TransCLIP on the 13 settings: ported official code, see PROMPT_ADDENDUM.md (not in the queue) | 0 |
+| P7_port_official | FineSSL, Tip-Adapter-F, CLIP-LoRA, TransCLIP on the 13 settings: ported official code, task adaptation only, selected on validation (not in the queue) | 0 |
 | P8_port_lowprio | DebiasPL- and ZeroMatch-style comparisons, last (not in the queue) | 0 |
 | Q1_main_crossprior | CrossPrior Teaching (teacher born in CLIP space, grown as DINOv2 prototypes; `zs_space: dino`) on the same 13 settings | 0, 1, 2 |
 | Q2_ablation_IJCV | CUB 200/400 on the CrossPrior config: fusion rule (entropy / reliability weights, agreement gate, teacher only), 3 sub-centres per class, refresh period K = 512 / 2048 / 4096, fusion weight a = 0.3 / 0.7 | 0 |
-| Q3_budget_curve | CUB 600 / 800 / 1600 / 2000 labels: CrossPrior, WitnessMatch, SemiVisBooster, FreeMatch | 0 |
+| Q3_budget_curve | CUB 600 / 800 / 1600 / 2000 labels: CrossPrior, SemiVisBooster, FreeMatch | 0 |
 | Q4_ablation_IJCV_extra | CUB 200/400 on CrossPrior: never grown (B1), foreign teacher from step 0 with / without language (B2), prior family DINOv2-S/L, CLIP-B/16 image tower, CLIP-L/14, supervised ViT-B, MAE-B (B3; `tools/get_weights.sh --extra`), fixed scale / student-sharpness calibration (B4), all / top-25% / no-labelled prototype evidence (B5), kNN-10 capacity (B7), grow once at 4k then freeze (B8) | 0 |
-| Q5_backbone_cls | second backbone: plain CLIP ViT-B/16 with the CLS head (no LAST pooling), CrossPrior / WitnessMatch / FreeMatch / SemiVisBooster on CUB 200 and Cars 196 | 0 |
+| Q5_backbone_cls | second backbone: plain CLIP ViT-B/16 with the CLS head (no LAST pooling), CrossPrior / FreeMatch / SemiVisBooster on CUB 200 and Cars 196 | 0 |
+| Q6_main_auto | CrossPrior with the adaptive teacher space (`zs_space: auto`) on the 13 settings, plus CUB 600 / 800 / 1600 / 2000 | 0, 1, 2 (curve: 0) |
 
-The P groups are listed first because the journal version uses them too (same baselines; WitnessMatch is the
-"same-prior" variant). Not in the manifest: the Semi-Aves out-of-class robustness row (optional) and NABirds (dropped).
+The P groups are the shared baselines. Not in the manifest: the Semi-Aves out-of-class robustness row (optional) and
+NABirds (dropped).
 
-The method names in the code: WitnessMatch is `zsmatch3` (file `code/semilearn/algorithms/freematch/zs_match3.py`); CrossPrior is `zsmatch3` with `zs_space: dino`.
+The method in the code: CrossPrior is `zsmatch3` (file `code/semilearn/algorithms/freematch/zs_match3.py`) with
+`zs_space: auto` (adaptive teacher space, Q6) or `zs_space: dino` (fixed foreign space, Q1–Q5).
+`tools/space_gate_offline.py` reproduces the offline check of the adaptive choice on the 13 settings.
 
 ### Ablation switches in `zs_match3.py` (defaults = the published method, bit-identical teachers)
 
 `zs_foreign` (dinov2_b, dinov2_s, dinov2_l, clip_b16, clip_l14, vit_b_sup, mae_b), `zs_filter` (median, all, top25),
 `zs_lb_in_proto` (1, 0), `zs_calib` (match, fixed, student), `zs_refine_stop` (0 or an iteration), `zs_knn` (0 or k),
-`zs_birth` (clip, dino), `zs_refine_space` (clip, student).
+`zs_birth` (clip, dino, joint), `zs_refine_space` (clip, student), `zs_space` (dino, auto, clip),
+`zs_alpha_sched` (fixed, step:I:A0, lin:I0:I1:A0, off:I).
