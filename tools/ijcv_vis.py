@@ -36,6 +36,7 @@ ap.add_argument('--device', default='cuda')
 ap.add_argument('--max_ulb', type=int, default=8000)
 ap.add_argument('--per_set', type=int, default=4)
 ap.add_argument('--out_tag', default='')
+ap.add_argument('--ckpt_seed', type=int, default=0)   # dump: load <run>_<set>_s<ckpt_seed> weights; data split stays s0
 a = ap.parse_args()
 RUNS = a.runs.split(',')
 os.makedirs(os.path.join(OUT, 'figs'), exist_ok=True)
@@ -55,7 +56,7 @@ def cfg(r, s):
 
 def ckpt(r, s):
     for root in a.ckpt_roots.split(':'):
-        p = os.path.join(root, f'{r}_{s}_s0', 'model_best.pth')
+        p = os.path.join(root, f'{r}_{s}_s{a.ckpt_seed}', 'model_best.pth')
         if os.path.isfile(p) and os.path.getsize(p) > 0:
             return p
 
@@ -95,8 +96,8 @@ def dump():
             p = ckpt(r, s)
             if p is None:
                 print(f'# skip {s} {r}: no checkpoint here', flush=True); continue
-            cp = os.path.join(REPO, 'configs', f'{r}_{s}_s0.yaml')
-            rc = yaml.safe_load(open(cp if os.path.exists(cp) else os.path.join(REPO, 'configs_site', f'{r}_{s}_s0.yaml')))
+            cn_ = f'{r}_{s}_s{a.ckpt_seed}.yaml'; cp = os.path.join(REPO, 'configs', cn_)
+            rc = yaml.safe_load(open(cp if os.path.exists(cp) else os.path.join(REPO, 'configs_site', cn_)))
             kw = {'vt_proj': rc['vt_proj'], 'text_embed_dim': int(rc.get('text_embed_dim', 512))} if rc.get('vt_proj') else {}
             net = clip_vit_base_patch16_224_last(num_classes=int(d['num_classes']), **kw)
             sd = torch.load(p, map_location='cpu', weights_only=False)['ema_model']
