@@ -90,7 +90,8 @@ def dump():
             p = ckpt(r, s)
             if p is None:
                 print(f'# skip {s} {r}: no checkpoint here', flush=True); continue
-            rc = yaml.safe_load(open(os.path.join(REPO, 'configs', f'{r}_{s}_s0.yaml')))
+            cp = os.path.join(REPO, 'configs', f'{r}_{s}_s0.yaml')
+            rc = yaml.safe_load(open(cp if os.path.exists(cp) else os.path.join(REPO, 'configs_site', f'{r}_{s}_s0.yaml')))
             kw = {'vt_proj': rc['vt_proj'], 'text_embed_dim': int(rc.get('text_embed_dim', 512))} if rc.get('vt_proj') else {}
             net = clip_vit_base_patch16_224_last(num_classes=int(d['num_classes']), **kw)
             sd = torch.load(p, map_location='cpu', weights_only=False)['ema_model']
