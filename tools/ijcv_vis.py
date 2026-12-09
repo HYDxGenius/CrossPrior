@@ -20,8 +20,13 @@ NAME = {'fm_last': 'FreeMatch', 'svb_last': 'SemiVisBooster', 'zs3bal_last': 'Fi
         'zs3dino_last': 'Fixed DINOv2', 'zs3auto_last': 'CrossPrior'}
 DNAME = {'cub': 'CUB-200-2011', 'cars': 'Stanford Cars', 'aircraft': 'FGVC-Aircraft', 'semiaves': 'Semi-Aves', 'food': 'Food-101'}
 OK, BAD = '#2ca02c', '#d62728'
+# categorical palette, fixed order (validated: lightness, chroma, adjacent CVD separation); CrossPrior = red
+COL = {'fm_last': '#257de0', 'svb_last': '#f2a600', 'zs3bal_last': '#00b894', 'zs3dino_last': '#6a4ce2', 'zs3auto_last': '#ec4647'}
+INK, INK2, GRID = '#191919', '#666666', '#e6e6e6'
 ap = argparse.ArgumentParser()
-ap.add_argument('mode', choices=['dump', 'a1', 'a5', 'a8'])
+ap.add_argument('mode', choices=['dump', 'gallery', 'a1', 'a5', 'a8'])
+ap.add_argument('--picks', default='')   # a1: cub_200:3+7,cars_196:0 = gallery ranks to show (default: top ranks)
+ap.add_argument('--n_gallery', type=int, default=24)
 ap.add_argument('--settings', default='cub_200')
 ap.add_argument('--runs', default='fm_last,svb_last,zs3bal_last,zs3dino_last,zs3auto_last')
 ap.add_argument('--ckpt_roots', default=os.path.join(REPO, 'code', 'saved_models', 'cub_ssl_bench'))
@@ -160,74 +165,118 @@ def short(n, k=18):
     return n if len(n) <= k else n[:k - 1] + '…'
 
 
-# ------------------------------------------------------------------------------------------------------------- A1
-def a1():
+# ------------------------------------------------------------------------------------------------------------- style
+def mpl():
     import matplotlib; matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'ps.fonttype': 42, 'font.family': 'DejaVu Sans',
+                         'axes.linewidth': 0.6, 'axes.edgecolor': INK2, 'axes.labelcolor': INK, 'xtick.color': INK2,
+                         'ytick.color': INK2, 'xtick.major.width': 0.6, 'ytick.major.width': 0.6, 'xtick.major.size': 2,
+                         'ytick.major.size': 2, 'axes.titlesize': 7, 'axes.titleweight': 'bold', 'legend.frameon': False})
+    return plt
+
+
+def clean(ax, grid='x'):
+    for sp in ('top', 'right'):
+        ax.spines[sp].set_visible(False)
+    if grid:
+        ax.grid(axis=grid, color=GRID, lw=0.5, zorder=0); ax.set_axisbelow(True)
+
+
+def norm01(c):
+    c = np.asarray(c, np.float32); return (c - c.min()) / (c.max() - c.min() + 1e-8)
+
+
+def focus(c):
+    """entropy of the normalised positive map (lower = more concentrated)"""
+    p = np.clip(norm01(c), 0, None).ravel() ** 2; p = p / (p.sum() + 1e-8)
+    return float(-(p * np.log(p + 1e-12)).sum())
+
+
+# ------------------------------------------------------------------------------------------------------------- CAM
+def ranked(s):
+    """Candidates: CrossPrior right and at least one SSL baseline wrong; ranked by how much more concentrated CrossPrior's
+    TokenCAM is than the baselines' (mean baseline entropy - CrossPrior entropy). Rule recorded in the gallery json."""
+    m, R = load(s); rr = [r for r in RUNS if r in R]; y = m['val_y']
+    ok = {r: R[r]['val_top5'][:, 0] == y for r in rr}
+    base = [r for r in ('fm_last', 'svb_last') if r in rr]
+    cand = np.where(ok['zs3auto_last'] & np.any([~ok[r] for r in base], 0))[0]
+    sc = [(np.mean([focus(R[r]['val_cam'][i]) for r in base]) - focus(R['zs3auto_last']['val_cam'][i]), int(i)) for i in cand]
+    return m, R, rr, [i for _, i in sorted(sc, reverse=True)], dict(sorted([(i, v) for v, i in sc]))
+
+
+def cam_grid(fig, blocks, rr, x0, y0, cw, gap, W, H, label=True):
     from matplotlib.patches import Rectangle
-    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'font.family': 'DejaVu Sans'})
-    pool, picked = {}, []
+    r = 0
+    for lab, m, R, idx in blocks:
+        for q, i in enumerate(idx):
+            img, _ = crop(m['val_paths'][i]); top = y0 - r * (cw + gap)
+            if label and q == 0:
+                fig.text((x0 - 0.06) / W, (top - cw * len(idx) / 2 - gap * (len(idx) - 1) / 2) / H, lab, rotation=90,
+                         ha='right', va='center', fontsize=7, color=INK)
+            for j in range(len(rr) + 1):
+                ax = fig.add_axes([(x0 + j * (cw + gap)) / W, (top - cw) / H, cw / W, cw / H])
+                ax.imshow(img); ax.set_axis_off()
+                if j:
+                    k = rr[j - 1]
+                    ax.imshow(norm01(R[k]['val_cam'][i]), cmap='jet', alpha=0.5, extent=(-0.5, 223.5, 223.5, -0.5),
+                              interpolation='bicubic', vmin=0, vmax=1)
+                    good = int(R[k]['val_top5'][i, 0]) == int(m['val_y'][i])
+                    ax.add_patch(Rectangle((0, 0), 1, 1, transform=ax.transAxes, fill=False, clip_on=False,
+                                           lw=1.6 if k == 'zs3auto_last' else 1.0, edgecolor=OK if good else BAD))
+            r += 1
+
+
+def gallery():
+    plt = mpl(); out = {}
     for s in a.settings.split(','):
-        m, R = load(s)
-        rr = [r for r in RUNS if r in R]
-        y = m['val_y']; ok = {r: R[r]['val_top5'][:, 0] == y for r in rr}
-        base = [r for r in ('fm_last', 'svb_last') if r in rr]
-        cats = collections.OrderedDict()
-        cats['all_correct'] = np.where(np.all([ok[r] for r in rr], 0))[0]
-        cats['crossprior_corrects_baselines'] = np.where(ok['zs3auto_last'] & np.all([~ok[r] for r in base], 0))[0]
-        cats['crossprior_only'] = np.where(ok['zs3auto_last'] & np.all([~ok[r] for r in rr if r != 'zs3auto_last'], 0))[0]
-        cats['all_wrong'] = np.where(np.all([~ok[r] for r in rr], 0))[0]
-        pool[s] = {c: [str(m['val_key'][i]) for i in v] for c, v in cats.items()}
-        rs = np.random.RandomState(0); take = []
-        order = ['all_correct', 'crossprior_corrects_baselines', 'crossprior_only', 'crossprior_corrects_baselines']
-        for c in order[:a.per_set]:
-            v = [i for i in cats[c] if i not in take] or [i for i in cats['crossprior_corrects_baselines'] if i not in take]
-            if v:
-                take.append(int(rs.choice(v)))
-        picked.append((s, m, R, rr, take))
-    json.dump({'rule': 'per setting, RandomState(0) draws from: all correct, CrossPrior right & both SSL baselines wrong, '
-                       'CrossPrior the only right model, CrossPrior right & both SSL baselines wrong (no hand picking)',
-               'pool_sizes': {s: {c: len(v) for c, v in p.items()} for s, p in pool.items()}, 'pool': pool,
-               'picked': {s: [str(m['val_key'][i]) for i in t] for s, m, _, _, t in picked}},
-              open(os.path.join(OUT, 'A1_tokencam_pool.json'), 'w'), indent=1)
-    rr = picked[0][3]; nc = 1 + len(rr); nr = sum(len(t) for *_, t in picked)
-    W = 6.9; lab = 0.16; cw = (W - lab) / nc; txt = 0.13; rh = cw + txt; H = 0.14 + rh * nr
+        m, R, rr, order, score = ranked(s); top = order[:a.n_gallery]
+        out[s] = dict(n_candidates=len(order), ranked=[dict(rank=k, key=str(m['val_key'][i]), index=i, score=round(score[i], 4))
+                                                       for k, i in enumerate(order)])
+        cw, gap, lab = 0.62, 0.03, 0.28; ncol = 2; per = (len(top) + ncol - 1) // ncol
+        W = lab + ncol * ((len(rr) + 1) * (cw + gap) + 0.25); H = 0.25 + per * (cw + gap)
+        fig = plt.figure(figsize=(W, H))
+        for c in range(ncol):
+            x0 = lab + c * ((len(rr) + 1) * (cw + gap) + 0.25)
+            for j, n in enumerate(['Input'] + [NAME[r] for r in rr]):
+                fig.text((x0 + j * (cw + gap) + cw / 2) / W, (H - 0.1) / H, n, ha='center', fontsize=5.5, color=INK,
+                         weight='bold' if j and rr[j - 1] == 'zs3auto_last' else 'normal')
+            for q, i in enumerate(top[c * per:(c + 1) * per]):
+                k = c * per + q
+                fig.text((x0 - 0.04) / W, (H - 0.25 - q * (cw + gap) - cw / 2) / H, f'#{k}', ha='right', va='center', fontsize=6)
+                cam_grid(fig, [('', m, R, [i])], rr, x0, H - 0.25 - q * (cw + gap), cw, gap, W, H, label=False)
+        o = os.path.join(OUT, 'figs', f'Gallery_TokenCAM_{s}{a.out_tag}')
+        fig.savefig(o + '.png', dpi=200); fig.savefig(o + '.pdf'); plt.close(fig); print('gallery', o, flush=True)
+    json.dump({'rule': 'candidates = CrossPrior right and >= 1 SSL baseline wrong (val split); rank = mean baseline TokenCAM '
+                       'entropy - CrossPrior TokenCAM entropy (maps min-max normalised, squared)', 'settings': out},
+              open(os.path.join(OUT, f'gallery_tokencam{a.out_tag}.json'), 'w'), indent=1)
+
+
+def a1():
+    plt = mpl(); picks = {}
+    for kv in filter(None, a.picks.split(',')):
+        k, v = kv.split(':'); picks[k] = [int(x) for x in v.split('+')]
+    blocks = []
+    for s in a.settings.split(','):
+        m, R, rr, order, _ = ranked(s)
+        blocks.append((DNAME[s.split('_')[0]], m, R, [order[k] for k in picks.get(s, [0])]))
+    nrow = sum(len(b[3]) for b in blocks); cw, gap, lab = 1.05, 0.035, 0.22
+    W = lab + (len(rr) + 1) * (cw + gap); H = 0.2 + nrow * (cw + gap)
     fig = plt.figure(figsize=(W, H))
     for j, n in enumerate(['Input'] + [NAME[r] for r in rr]):
-        fig.text((lab + cw * (j + 0.5)) / W, 1 - 0.07 / H, n, ha='center', va='center', fontsize=7)
-    r0 = 0
-    for s, m, R, rr, take in picked:
-        fig.text(0.4 * lab / W, 1 - (0.14 + rh * (r0 + len(take) / 2)) / H, DNAME[s.split('_')[0]], rotation=90,
-                 ha='center', va='center', fontsize=7)
-        for ri, i in enumerate(take):
-            img, _ = crop(m['val_paths'][i]); top = 1 - (0.14 + rh * (r0 + ri)) / H
-            for j in range(nc):
-                ax = fig.add_axes([(lab + cw * j) / W, top - cw / H, cw / W * 0.98, cw / H * 0.98])
-                ax.imshow(img); ax.set_axis_off()
-                if j == 0:
-                    fig.text((lab + cw * (j + 0.5)) / W, top - (cw + txt * 0.45) / H, short(m['names'][m['val_y'][i]]),
-                             ha='center', va='center', fontsize=5.2, style='italic')
-                    continue
-                r = rr[j - 1]; cam = R[r]['val_cam'][i].astype(np.float32)
-                cam = (cam - cam.min()) / (cam.max() - cam.min() + 1e-8)
-                ax.imshow(cam, cmap='inferno', alpha=0.55, extent=(-0.5, 223.5, 223.5, -0.5), interpolation='bilinear',
-                          vmin=0, vmax=1)
-                pc, pp = int(R[r]['val_top5'][i, 0]), float(R[r]['val_top5p'][i, 0]); good = pc == int(m['val_y'][i])
-                ax.add_patch(Rectangle((0, 0), 1, 1, transform=ax.transAxes, fill=False, lw=1.0, clip_on=False,
-                                       edgecolor=OK if good else BAD))
-                fig.text((lab + cw * (j + 0.5)) / W, top - (cw + txt * 0.45) / H, f'{short(m["names"][pc], 14)} ({pp:.2f})',
-                         ha='center', va='center', fontsize=5.2, color=OK if good else BAD)
-        r0 += len(take)
+        fig.text((lab + j * (cw + gap) + cw / 2) / W, (H - 0.09) / H, n, ha='center', va='center', fontsize=7, color=INK,
+                 weight='bold' if j and rr[j - 1] == 'zs3auto_last' else 'normal')
+    cam_grid(fig, blocks, rr, lab, H - 0.2, cw, gap, W, H)
+    json.dump({'picks': {b[0]: [str(b[1]['val_key'][i]) for i in b[3]] for b in blocks}, 'gallery_ranks': picks},
+              open(os.path.join(OUT, f'A1_picks{a.out_tag}.json'), 'w'), indent=1)
     save(fig, 'Fig_TokenCAM_Comparison'); plt.close(fig)
 
 
 # ------------------------------------------------------------------------------------------------------------- A5
 def a5():
-    import matplotlib; matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
+    from scipy.stats import gaussian_kde
     from sklearn.metrics import silhouette_score
-    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'font.family': 'DejaVu Sans'})
-    rows, dist = [], {}
+    plt = mpl(); rows, dist = [], {}
     for s in a.settings.split(','):
         m, R = load(s); y = m['ulb_y']; C = len(m['names'])
         for r in [r for r in RUNS if r in R]:
@@ -254,50 +303,49 @@ def a5():
             dist[(s, r)] = (margin[ok], intra[ok], inter)
             print(json.dumps(rows[-1]), flush=True)
     import csv
-    with open(os.path.join(OUT, 'A5_feature_discriminability.csv'), 'w', newline='') as f:
+    with open(os.path.join(OUT, f'A5_feature_discriminability{a.out_tag}.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
-    np.savez_compressed(os.path.join(OUT, 'A5_distributions.npz'),
+    np.savez_compressed(os.path.join(OUT, f'A5_distributions{a.out_tag}.npz'),
                         **{f'{s}__{r}__{k}': v for (s, r), t in dist.items() for k, v in zip(('margin', 'intra', 'inter'), t)})
-    sets = list(dict.fromkeys(s for s, _ in dist)); cols = plt.get_cmap('tab10').colors
-    fig, axs = plt.subplots(2, len(sets), figsize=(6.9, 2.9), squeeze=False)
+    sets = list(dict.fromkeys(s for s, _ in dist))
+    fig, axs = plt.subplots(2, len(sets), figsize=(1.45 * len(sets) + 0.6, 2.9), squeeze=False,
+                            gridspec_kw={'height_ratios': [1.7, 1]})
+    xs = np.linspace(-0.8, 0.9, 300)
     for j, s in enumerate(sets):
-        rr = [r for r in RUNS if (s, r) in dist]
-        ax = axs[0, j]
-        vp = ax.violinplot([dist[(s, r)][0] for r in rr], showmedians=True, showextrema=False, widths=0.8)
-        for k, b in enumerate(vp['bodies']):
-            b.set_facecolor(cols[k]); b.set_edgecolor('none'); b.set_alpha(0.75)
-        vp['cmedians'].set_color('k'); vp['cmedians'].set_linewidth(0.6)
-        ax.axhline(0, color='0.5', lw=0.5, ls='--'); ax.set_xticks([]); ax.set_title(DNAME[s.split('_')[0]], fontsize=7, pad=2)
-        if j == 0:
-            ax.set_ylabel('nearest-class margin')
-        ax = axs[1, j]
-        for k, r in enumerate(rr):
-            ax.hist(dist[(s, r)][1], bins=40, range=(0, 1.2), histtype='step', color=cols[k], lw=0.8, density=True)
-            ax.hist(dist[(s, r)][2], bins=40, range=(0, 1.2), histtype='step', color=cols[k], lw=0.8, ls=':', density=True)
-        ax.set_xlim(0, 1.2); ax.set_yticks([])
-        ax.set_xlabel('cosine distance (solid: intra, dotted: inter)', fontsize=5.5)
-        for ax in axs[:, j]:
-            for sp in ('top', 'right'):
-                ax.spines[sp].set_visible(False)
-            ax.tick_params(labelsize=5.5, length=2, width=0.5)
-    rr = [r for r in RUNS if any((s, r) in dist for s in sets)]
-    fig.legend([plt.Rectangle((0, 0), 1, 1, color=cols[k]) for k in range(len(rr))], [NAME[r] for r in rr],
-               loc='lower center', ncol=len(rr), frameon=False, fontsize=6, bbox_to_anchor=(0.5, -0.01))
-    fig.tight_layout(rect=(0, 0.05, 1, 1), h_pad=0.6, w_pad=0.4)
+        rr = [r for r in RUNS if (s, r) in dist]; ax = axs[0, j]
+        for k, r in enumerate(rr):     # ridgeline, CrossPrior on top
+            v = dist[(s, r)][0]; d = gaussian_kde(v)(xs); d = d / d.max() * 0.9; b = (len(rr) - 1 - k)
+            ax.fill_between(xs, b, b + d, color=COL[r], alpha=0.35, lw=0, zorder=2 + k)
+            ax.plot(xs, b + d, color=COL[r], lw=1.0 if r == 'zs3auto_last' else 0.7, zorder=3 + k)
+            md = float(np.median(v)); ax.plot([md, md], [b, b + 0.9 * gaussian_kde(v)(md)[0] / gaussian_kde(v)(xs).max()],
+                                              color=COL[r], lw=0.8, zorder=3 + k)
+            ax.text(0.93, b + 0.05, f'{md:+.2f}', ha='left', va='bottom', fontsize=5.3, color=INK, clip_on=False,
+                    weight='bold' if r == 'zs3auto_last' else 'normal')
+        ax.axvline(0, color=INK2, lw=0.5, ls=(0, (2, 2)), zorder=1)
+        ax.set_yticks(range(len(rr))); ax.set_yticklabels([NAME[r] for r in rr][::-1] if j == 0 else [], fontsize=6)
+        ax.set_ylim(-0.1, len(rr)); ax.set_xlim(-0.8, 0.9); ax.set_title(DNAME[s.split('_')[0]], pad=3)
+        clean(ax, grid=None); ax.spines['left'].set_visible(False); ax.tick_params(axis='y', length=0)
+        ax.set_xlabel('nearest-class margin' if j == len(sets) // 2 else '', fontsize=6)
+        ax = axs[1, j]; vals = [next(o['knn1'] for o in rows if o['setting'] == s and o['method'] == NAME[r]) for r in rr]
+        yy = np.arange(len(rr))[::-1]
+        ax.barh(yy, vals, height=0.62, color=[COL[r] for r in rr], zorder=2)
+        for q, (v, r) in enumerate(zip(vals, rr)):
+            ax.text(v + 1, yy[q], f'{v:.1f}', va='center', fontsize=5.3, color=INK, weight='bold' if r == 'zs3auto_last' else 'normal')
+        ax.set_xlim(0, 100); ax.set_yticks(yy); ax.set_yticklabels([NAME[r] for r in rr] if j == 0 else [], fontsize=6)
+        ax.set_xlabel('1-NN accuracy (%)' if j == len(sets) // 2 else '', fontsize=6); clean(ax); ax.tick_params(axis='y', length=0)
+    fig.tight_layout(h_pad=0.8, w_pad=0.5)
     save(fig, 'Fig_Feature_Discriminability'); plt.close(fig)
 
 
 # ------------------------------------------------------------------------------------------------------------- A8
 PARTS = {'Head': ('forehead', 'crown', 'nape', 'left eye', 'right eye'), 'Beak': ('beak',), 'Wing': ('left wing', 'right wing'),
-         'Breast': ('breast',), 'Tail': ('tail',)}
+         'Breast': ('breast',), 'Belly': ('belly',), 'Tail': ('tail',)}
 
 
 def a8():
-    import matplotlib; matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
     from PIL import Image
-    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'font.family': 'DejaVu Sans'})
-    s = 'cub_200'; m, R = load(s); rr = [r for r in ('fm_last', 'svb_last', 'zs3auto_last') if r in R]
+    plt = mpl()
+    s = 'cub_200'; m, R = load(s); rr = [r for r in ('fm_last', 'svb_last', 'zs3bal_last', 'zs3dino_last', 'zs3auto_last') if r in R]
     root = os.path.dirname(find_img(m['val_paths'][0]))
     while not os.path.exists(os.path.join(root, 'images.txt')) and root != os.path.dirname(root):
         root = os.path.dirname(root)                                         # .../CUB_200_2011
@@ -314,7 +362,7 @@ def a8():
         k = '/'.join(key(p).split('/')[-2:]); iid = ids.get(k)
         if iid is None:
             continue
-        W0, H0 = Image.open(find_img(p)).size; r_ = 256; sx = sy = r_ / min(W0, H0)
+        W0, H0 = Image.open(find_img(p)).size; r_ = 256
         nw, nh = (r_, round(H0 * r_ / W0)) if W0 <= H0 else (round(W0 * r_ / H0), r_); sx, sy = nw / W0, nh / H0
         l, t = (nw - 224) // 2, (nh - 224) // 2
         bx, by, bw, bh = box[iid]; x0, y0 = bx * sx - l, by * sy - t; x1, y1 = (bx + bw) * sx - l, (by + bh) * sy - t
@@ -322,19 +370,15 @@ def a8():
         inb = (xx >= x0) & (xx <= x1) & (yy >= y0) & (yy <= y1)
         pp = {g: [((px * sx - l), (py * sy - t)) for n in ns for (nn_, (px, py)) in parts[iid].items() if nn_ == n]
               for g, ns in PARTS.items()}
-        rowd = {'i': i}
+        rowd = {'i': i, 'box_frac': float(inb.mean())}
         for r in rr:
-            c = R[r]['val_cam'][i].astype(np.float32)
-            up = np.asarray(Image.fromarray(c).resize((224, 224), Image.BILINEAR))
-            e = np.clip(up, 0, None)
-            rowd[f'{r}_fg'] = float(e[inb].sum() / max(e.sum(), 1e-8))
+            up = norm01(np.asarray(Image.fromarray(R[r]['val_cam'][i].astype(np.float32)).resize((224, 224), Image.BILINEAR)))
+            rowd[f'{r}_fg'] = float(up[inb].sum() / max(up.sum(), 1e-8))       # share of (min-max normalised) response in the box
             pk = np.unravel_index(np.argmax(up), up.shape); rowd[f'{r}_point'] = bool(inb[pk])
-            u = (up - up.min()) / (up.max() - up.min() + 1e-8); hi = u >= 0.5
-            for g, pts in pp.items():
-                pts = [(px, py) for px, py in pts if 0 <= px < 224 and 0 <= py < 224]
-                if pts:   # part hit: the high-response region (>= 0.5 of the per-image range) within 16 px of the part
-                    rowd[f'{r}_{g}'] = bool(any(hi[max(0, int(py) - 16):int(py) + 17, max(0, int(px) - 16):int(px) + 17].any()
-                                                for px, py in pts))
+            for g, pts in pp.items():   # part response: normalised map at the annotated part (5x5 px mean), max over the group
+                pts = [(int(px), int(py)) for px, py in pts if 0 <= px < 224 and 0 <= py < 224]
+                if pts:
+                    rowd[f'{r}_{g}'] = float(max(up[max(0, py - 2):py + 3, max(0, px - 2):px + 3].mean() for px, py in pts))
             rowd[f'{r}_ok'] = bool(R[r]['val_top5'][i, 0] == m['val_y'][i])
         res.append(rowd)
     import csv
@@ -343,33 +387,38 @@ def a8():
         rows_ = res if subset == 'all' else [d for d in res if all(d[f'{r}_ok'] for r in rr)]
         for r in rr:
             o = dict(subset=subset, method=NAME[r], n=len(rows_), fg_energy=float(np.mean([d[f'{r}_fg'] for d in rows_])),
+                     box_frac=float(np.mean([d['box_frac'] for d in rows_])),
                      pointing=100 * float(np.mean([d[f'{r}_point'] for d in rows_])))
             for g in PARTS:
                 v = [d[f'{r}_{g}'] for d in rows_ if f'{r}_{g}' in d]
-                o[f'hit_{g}'] = 100 * float(np.mean(v)) if v else float('nan'); o[f'n_{g}'] = len(v)
+                o[f'resp_{g}'] = float(np.mean(v)) if v else float('nan'); o[f'n_{g}'] = len(v)
             summ.append(o); print(json.dumps(o), flush=True)
-    with open(os.path.join(OUT, 'A8_part_localization.csv'), 'w', newline='') as f:
+    with open(os.path.join(OUT, f'A8_part_localization{a.out_tag}.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(summ[0])); w.writeheader(); w.writerows(summ)
-    json.dump(res, open(os.path.join(OUT, 'A8_per_image.json'), 'w'))
-    cols = plt.get_cmap('tab10').colors
-    fig, axs = plt.subplots(1, 2, figsize=(6.9, 1.9), gridspec_kw={'width_ratios': [1, 2.2]})
-    ax = axs[0]
-    vp = ax.violinplot([[d[f'{r}_fg'] for d in res] for r in rr], showmedians=True, showextrema=False, widths=0.8)
-    for k, b in enumerate(vp['bodies']):
-        b.set_facecolor(cols[k]); b.set_edgecolor('none'); b.set_alpha(0.75)
-    vp['cmedians'].set_color('k'); vp['cmedians'].set_linewidth(0.6)
-    ax.set_xticks([]); ax.set_ylabel('foreground energy ratio')
-    ax = axs[1]; al = [o for o in summ if o['subset'] == 'all']; g = list(PARTS); wd = 0.8 / len(rr)
-    for k, o in enumerate(al):
-        ax.bar(np.arange(len(g)) + (k - (len(rr) - 1) / 2) * wd, [o[f'hit_{x}'] for x in g], wd, color=cols[k], label=o['method'])
-    ax.set_xticks(range(len(g))); ax.set_xticklabels(g); ax.set_ylabel('part hit rate (%)'); ax.set_ylim(0, 100)
-    ax.legend(frameon=False, fontsize=6, ncol=len(rr), loc='upper center', bbox_to_anchor=(0.5, 1.18))
-    for ax in axs:
-        for sp in ('top', 'right'):
-            ax.spines[sp].set_visible(False)
-        ax.tick_params(labelsize=6, length=2, width=0.5)
-    fig.tight_layout(w_pad=1.0)
+    json.dump(res, open(os.path.join(OUT, f'A8_per_image{a.out_tag}.json'), 'w'))
+    al = [o for o in summ if o['subset'] == 'all']; yy = np.arange(len(rr))[::-1]
+    fig, axs = plt.subplots(1, 3, figsize=(6.9, 1.75), gridspec_kw={'width_ratios': [1, 1, 1.6]})
+    for ax, kk, lab, lim, fmt in ((axs[0], 'pointing', 'pointing game (%)', 100, '{:.1f}'),
+                                  (axs[1], 'fg_energy', 'response inside box', 1, '{:.2f}')):
+        v = [o[kk] for o in al]
+        ax.barh(yy, v, height=0.62, color=[COL[r] for r in rr], zorder=2)
+        for q, (x, r) in enumerate(zip(v, rr)):
+            ax.text(x + lim * 0.015, yy[q], fmt.format(x), va='center', fontsize=5.5, color=INK,
+                    weight='bold' if r == 'zs3auto_last' else 'normal')
+        ax.set_xlim(0, lim * 1.12); ax.set_yticks(yy); ax.set_yticklabels([NAME[r] for r in rr] if ax is axs[0] else [], fontsize=6)
+        ax.set_xlabel(lab, fontsize=6); clean(ax); ax.tick_params(axis='y', length=0)
+    axs[1].axvline(np.mean([d['box_frac'] for d in res]), color=INK2, lw=0.5, ls=(0, (2, 2)))
+    ax = axs[2]; g = list(PARTS); gy = np.arange(len(g))[::-1]
+    for q in range(len(g)):
+        v = [o[f'resp_{g[q]}'] for o in al]; ax.plot([min(v), max(v)], [gy[q]] * 2, color=GRID, lw=2.2, zorder=1, solid_capstyle='round')
+    for o, r in zip(al, rr):
+        ax.scatter([o[f'resp_{x}'] for x in g], gy, s=16 if r == 'zs3auto_last' else 11, color=COL[r], zorder=3 if r == 'zs3auto_last' else 2,
+                   edgecolor='white', linewidth=0.5, label=NAME[r])
+    ax.set_yticks(gy); ax.set_yticklabels(g, fontsize=6); ax.set_xlabel('mean normalised response at part', fontsize=6)
+    clean(ax); ax.tick_params(axis='y', length=0)
+    ax.legend(fontsize=5.3, loc='lower left', bbox_to_anchor=(1.0, 0.0), handletextpad=0.2, borderaxespad=0)
+    fig.tight_layout(w_pad=0.8)
     save(fig, 'Fig_Part_Localization_Analysis'); plt.close(fig)
 
 
-{'dump': dump, 'a1': a1, 'a5': a5, 'a8': a8}[a.mode]()
+{'dump': dump, 'gallery': gallery, 'a1': a1, 'a5': a5, 'a8': a8}[a.mode]()
