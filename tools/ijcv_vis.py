@@ -298,7 +298,9 @@ def a8():
     from PIL import Image
     plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'font.family': 'DejaVu Sans'})
     s = 'cub_200'; m, R = load(s); rr = [r for r in ('fm_last', 'svb_last', 'zs3auto_last') if r in R]
-    root = os.path.dirname(os.path.dirname(find_img(m['val_paths'][0])))      # .../CUB_200_2011
+    root = os.path.dirname(find_img(m['val_paths'][0]))
+    while not os.path.exists(os.path.join(root, 'images.txt')) and root != os.path.dirname(root):
+        root = os.path.dirname(root)                                         # .../CUB_200_2011
     ids = {l.split()[1]: l.split()[0] for l in open(os.path.join(root, 'images.txt'))}
     box = {l.split()[0]: list(map(float, l.split()[1:])) for l in open(os.path.join(root, 'bounding_boxes.txt'))}
     pname = {l.split(' ', 1)[0]: l.split(' ', 1)[1].strip() for l in open(os.path.join(root, 'parts', 'parts.txt'))}
