@@ -220,6 +220,11 @@ class ZSMatch3(TextMatch):
         zacc = (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item()
         self.print_fn('zsmatch: mode=%s alpha=%.2f zero-shot view on %d unlabeled images, acc %.4f (logging only)'
                       % (self.zs_mode, self.zs_alpha, len(ulb.data), zacc))
+        # optional state dumps for offline figures (zs_dump_at, e.g. "0,2048,8192,20480"); training is unchanged
+        self.zs_dump_at = {int(x) for x in str(getattr(args, 'zs_dump_at', '') or '').split(',') if x.strip()}
+        self.zs_dump_dir = getattr(args, 'zs_dump_dir', '') or os.path.join(args.save_dir, args.save_name, 'dumps')
+        if self.zs_dump_at:
+            self.zs_zp_raw = zp.half()   # language-birth zero-shot probabilities before balancing
 
     @torch.no_grad()
     def choose_space(self, args, cn, zp, emb, T):
@@ -359,6 +364,7 @@ class ZSMatch3(TextMatch):
             W[c] = F.normalize(F.normalize(self.zs_T[c], dim=0) + F.normalize(E[keep].mean(0), dim=0), dim=0)
             used += 1
         self.zs_p = (100.0 * E @ W.T).softmax(-1)
+        self._dump_W = W
         if getattr(self, 'zs_space', 'clip') == 'dino':
             cacc = (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item()
             target = self.zs_p.max(1).values.mean().item() if self.zs_birth == 'clip' else self.zs_kappa0
@@ -424,6 +430,7 @@ class ZSMatch3(TextMatch):
                 t = (lo * hi) ** 0.5
                 lo, hi = (t, hi) if (t * cosm).softmax(-1).max(-1).values.mean().item() < target else (lo, t)
             self.zs_p = (t * cosm).softmax(-1)
+            self._dump_Wd, self._dump_t, self._dump_target = Wd, t, target
             self.print_fn('zsmatch dino teacher @%d: clip-space acc %.4f -> dino-space acc %.4f, T %.1f (pre-balance, logging only)'
                           % (self.it, cacc, (self.zs_p.argmax(1) == self.ulb_targets).float().mean().item(), t))
         if getattr(self, 'zs_teacher', 'proto') == 'linear':
@@ -441,6 +448,25 @@ class ZSMatch3(TextMatch):
         if getattr(self, 'zs_fusew', 'fixed') == 'reliab' and self.rel_at is not None:
             self.print_fn('zsmatch reliab @%d: a_t_hat %.4f (labeled, ulb-only protos), agree_ema %s, a_s_hat %s, fusion a %.3f'
                           % (self.it, self.rel_at, self.rel_agree, getattr(self, 'rel_as', None), self.rel_a))
+
+    @torch.no_grad()
+    def dump_state(self, it):
+        os.makedirs(self.zs_dump_dir, exist_ok=True)
+        d = dict(it=it, space=self.zs_space, alpha=float(self.fuse_alpha()), kappa0=self.zs_kappa0,
+                 zs_p=self.zs_p.half().cpu(), pl_mem=self.pl_mem.cpu(), conf_mem=self.conf_mem.half().cpu(),
+                 W=getattr(self, '_dump_W', None), Wd=getattr(self, '_dump_Wd', None), t=getattr(self, '_dump_t', None),
+                 target=getattr(self, '_dump_target', None),
+                 ema={k: (v.half() if v.is_floating_point() else v).cpu() for k, v in self.ema_model.state_dict().items()})
+        if it == min(self.zs_dump_at):   # static tensors once
+            ulb = self.dataset_dict['train_ulb']; lb = self.dataset_dict['train_lb']
+            d.update(zp_raw=self.zs_zp_raw.cpu(), emb=self.zs_emb.half().cpu(), T=self.zs_T.cpu(),
+                     ulb_paths=list(ulb.data), ulb_y=self.ulb_targets.cpu(), lb_paths=list(lb.data),
+                     lb_y=torch.as_tensor(np.asarray(lb.targets)))
+            if self.zs_space == 'dino':
+                d.update(demb=self.zs_demb.half().cpu(), lb_demb=self.zs_lb_demb.half().cpu())
+        d = {k: (v.cpu() if torch.is_tensor(v) else v) for k, v in d.items()}
+        torch.save(d, os.path.join(self.zs_dump_dir, f'state_{it}.pt'))
+        self.print_fn('zsmatch dump @%d -> %s' % (it, self.zs_dump_dir))
 
     def fuse_alpha(self):
         """Teacher weight a of the fused PL (zs_alpha_sched). fixed: zs_alpha. step:I:A0: A0 before iteration I, zs_alpha after.
@@ -463,6 +489,8 @@ class ZSMatch3(TextMatch):
         if self.zs_refine_every > 0 and self.it > 0 and self.it % self.zs_refine_every == 0 and \
                 (self.zs_refine_stop <= 0 or self.it <= self.zs_refine_stop):
             self.refine_teacher()
+        if self.zs_dump_at and self.it in self.zs_dump_at:
+            self.dump_state(self.it)
         num_lb = y_lb.shape[0]
         projected_text_embeds_bank = self.model.module.projector(text_embs=self.text_embeddings_bank)
         ortho_loss = orthogonal_regularization(projected_text_embeds_bank)
@@ -574,6 +602,8 @@ class ZSMatch3(TextMatch):
                               f"teacher_right {st['dis_t']/d:.4f} fused_takes_teacher {st['dis_f_t']/d:.4f} "
                               f"fused_takes_student {st['dis_f_s']/d:.4f} | both_wrong {st['bw']/n:.4f} same_wrong {st['bw_same']/b:.4f}")
                 self._dg = None
+        if self.zs_dump_at and self.it + 1 == self.num_train_iter and self.num_train_iter in self.zs_dump_at:
+            self.dump_state(self.num_train_iter)
         out_dict = self.process_out_dict(loss=total_loss, feat=feat_dict)
         log_dict = self.process_log_dict(sup_loss=sup_loss.item(), unsup_loss=unsup_loss.item(),
                                          contrastive_loss=contrastive_loss.item(), ortho_loss=ortho_loss.item(),
@@ -611,4 +641,6 @@ class ZSMatch3(TextMatch):
             SSL_Argument('--zs_birth', str, 'clip'),
             SSL_Argument('--zs_refine_space', str, 'clip'),
             SSL_Argument('--zs_alpha_sched', str, 'fixed'),
+            SSL_Argument('--zs_dump_at', str, ''),
+            SSL_Argument('--zs_dump_dir', str, ''),
         ]

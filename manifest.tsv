@@ -376,3 +376,7 @@ xab_B8K4096_semiaves_3959_s1	Q8_B8_3seed	16
 xab_B8once1k_semiaves_3959_s1	Q8_B8_3seed	16			
 xab_B8K4096_semiaves_3959_s2	Q8_B8_3seed	16			
 xab_B8once1k_semiaves_3959_s2	Q8_B8_3seed	16			
+vis_dump_cub_200_s0	Q9_vis_dump	17			
+vis_dump_cub_400_s0	Q9_vis_dump	17			
+vis_dump_cars_196_s0	Q9_vis_dump	17			
+vis_dump_semiaves_3959_s0	Q9_vis_dump	17			
