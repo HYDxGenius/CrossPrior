@@ -27,6 +27,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument('mode', choices=['dump', 'gallery', 'combo', 'a1', 'a5', 'a8'])
 ap.add_argument('--picks', default='')   # a1: cub_200:3+7,cars_196:0 = gallery ranks to show (default: top ranks)
 ap.add_argument('--n_gallery', type=int, default=24)
+ap.add_argument('--rows', default='')   # combo: gallery ranks to keep, e.g. 2,3,4,5,6 (default 0..n_gallery-1); row numbers hidden
+ap.add_argument('--fs', type=float, default=0)   # combo: method-label font size (default 4.6; >0 also wraps names to two lines)
 ap.add_argument('--settings', default='cub_200')
 ap.add_argument('--runs', default='fm_last,svb_last,zs3bal_last,zs3dino_last,zs3auto_last')
 ap.add_argument('--ckpt_roots', default=os.path.join(REPO, 'code', 'saved_models', 'cub_ssl_bench'))
@@ -426,20 +428,28 @@ def combo():
     """Left half of each gallery (ranks 0..n-1) side by side: one big column per dataset; a method missing for a dataset
     is drawn as an empty tile."""
     from matplotlib.patches import Rectangle
-    plt = mpl(); n = a.n_gallery; sets = a.settings.split(','); cw, gap, sg, lab, hd = 0.5, 0.025, 0.18, 0.22, 0.42
+    plt = mpl(); sets = a.settings.split(','); cw, gap, sg, lab, hd = 0.5, 0.025, 0.18, 0.22, 0.42
+    rows = [int(x) for x in a.rows.split(',')] if a.rows else list(range(a.n_gallery)); n = len(rows)
+    WRAP = {'FreeMatch': 'Free\nMatch', 'SemiVisBooster': 'SemiVis\nBooster', 'Fixed CLIP': 'Fixed\nCLIP',
+            'Fixed DINOv2': 'Fixed\nDINOv2', 'CrossPrior': 'Cross\nPrior', 'Input': 'Input'}
+    fs = a.fs or 4.6
+    if a.fs:
+        hd = 0.3 + 2.3 * fs / 72; lab = 0.05 if a.rows else lab
     nc = len(RUNS) + 1; bw = nc * (cw + gap) - gap
     W = lab + len(sets) * bw + (len(sets) - 1) * sg + 0.05; H = hd + n * (cw + gap)
     fig = plt.figure(figsize=(W, H)); used = {}
     for b, s in enumerate(sets):
-        m, R, rr, order, _ = ranked(s); x0 = lab + b * (bw + sg); used[s] = [str(m['val_key'][i]) for i in order[:n]]
+        m, R, rr, order, _ = ranked(s); x0 = lab + b * (bw + sg); order = [order[k] for k in rows]
+        used[s] = {k: str(m['val_key'][i]) for k, i in zip(rows, order)}
         fig.text((x0 + bw / 2) / W, (H - 0.1) / H, DNAME[s.split('_')[0]], ha='center', va='center', fontsize=7.5,
                  weight='bold', color=INK)
         for j, nm in enumerate(['Input'] + [NAME[r] for r in RUNS]):
-            fig.text((x0 + j * (cw + gap) + cw / 2) / W, (H - 0.3) / H, nm, ha='center', va='center', fontsize=4.6,
+            fig.text((x0 + j * (cw + gap) + cw / 2) / W, (H - 0.2 - (hd - 0.2) / 2) / H, WRAP[nm] if a.fs else nm,
+                     ha='center', va='center', fontsize=fs, linespacing=1.0,
                      color=INK, weight='bold' if j and RUNS[j - 1] == 'zs3auto_last' else 'normal')
-        for q, i in enumerate(order[:n]):
+        for q, i in enumerate(order):
             img, _ = crop(m['val_paths'][i]); top = H - hd - q * (cw + gap)
-            if b == 0:
+            if b == 0 and not a.rows:
                 fig.text((lab - 0.04) / W, (top - cw / 2) / H, f'#{q}', ha='right', va='center', fontsize=5.5)
             for j in range(nc):
                 ax = fig.add_axes([(x0 + j * (cw + gap)) / W, (top - cw) / H, cw / W, cw / H]); ax.set_axis_off()
