@@ -24,7 +24,7 @@ OK, BAD = '#2ca02c', '#d62728'
 COL = {'fm_last': '#257de0', 'svb_last': '#f2a600', 'zs3bal_last': '#00b894', 'zs3dino_last': '#6a4ce2', 'zs3auto_last': '#ec4647'}
 INK, INK2, GRID = '#191919', '#666666', '#e6e6e6'
 ap = argparse.ArgumentParser()
-ap.add_argument('mode', choices=['dump', 'gallery', 'a1', 'a5', 'a8'])
+ap.add_argument('mode', choices=['dump', 'gallery', 'combo', 'a1', 'a5', 'a8'])
 ap.add_argument('--picks', default='')   # a1: cub_200:3+7,cars_196:0 = gallery ranks to show (default: top ranks)
 ap.add_argument('--n_gallery', type=int, default=24)
 ap.add_argument('--settings', default='cub_200')
@@ -145,7 +145,7 @@ def find_img(p):
     if os.path.exists(p):
         return p
     k = key(p)
-    for root, _, files in os.walk(a.data):
+    for root, _, files in os.walk(a.data, followlinks=True):
         if os.path.basename(k) in files and root.replace('\\', '/').endswith('/'.join(k.split('/')[:-1])):
             return os.path.join(root, os.path.basename(k))
     raise FileNotFoundError(p)
@@ -421,4 +421,41 @@ def a8():
     save(fig, 'Fig_Part_Localization_Analysis'); plt.close(fig)
 
 
-{'dump': dump, 'gallery': gallery, 'a1': a1, 'a5': a5, 'a8': a8}[a.mode]()
+def combo():
+    """Left half of each gallery (ranks 0..n-1) side by side: one big column per dataset; a method missing for a dataset
+    is drawn as an empty tile."""
+    from matplotlib.patches import Rectangle
+    plt = mpl(); n = a.n_gallery; sets = a.settings.split(','); cw, gap, sg, lab, hd = 0.5, 0.025, 0.18, 0.22, 0.42
+    nc = len(RUNS) + 1; bw = nc * (cw + gap) - gap
+    W = lab + len(sets) * bw + (len(sets) - 1) * sg + 0.05; H = hd + n * (cw + gap)
+    fig = plt.figure(figsize=(W, H)); used = {}
+    for b, s in enumerate(sets):
+        m, R, rr, order, _ = ranked(s); x0 = lab + b * (bw + sg); used[s] = [str(m['val_key'][i]) for i in order[:n]]
+        fig.text((x0 + bw / 2) / W, (H - 0.1) / H, DNAME[s.split('_')[0]], ha='center', va='center', fontsize=7.5,
+                 weight='bold', color=INK)
+        for j, nm in enumerate(['Input'] + [NAME[r] for r in RUNS]):
+            fig.text((x0 + j * (cw + gap) + cw / 2) / W, (H - 0.3) / H, nm, ha='center', va='center', fontsize=4.6,
+                     color=INK, weight='bold' if j and RUNS[j - 1] == 'zs3auto_last' else 'normal')
+        for q, i in enumerate(order[:n]):
+            img, _ = crop(m['val_paths'][i]); top = H - hd - q * (cw + gap)
+            if b == 0:
+                fig.text((lab - 0.04) / W, (top - cw / 2) / H, f'#{q}', ha='right', va='center', fontsize=5.5)
+            for j in range(nc):
+                ax = fig.add_axes([(x0 + j * (cw + gap)) / W, (top - cw) / H, cw / W, cw / H]); ax.set_axis_off()
+                k = RUNS[j - 1] if j else None
+                if j and k not in R:
+                    ax.add_patch(Rectangle((0, 0), 1, 1, transform=ax.transAxes, color='#f2f2f2'))
+                    ax.text(0.5, 0.5, 'n/a', transform=ax.transAxes, ha='center', va='center', fontsize=5, color=INK2); continue
+                ax.imshow(img)
+                if j:
+                    ax.imshow(norm01(R[k]['val_cam'][i]), cmap='jet', alpha=0.5, extent=(-0.5, 223.5, 223.5, -0.5),
+                              interpolation='bicubic', vmin=0, vmax=1)
+                    good = int(R[k]['val_top5'][i, 0]) == int(m['val_y'][i])
+                    ax.add_patch(Rectangle((0, 0), 1, 1, transform=ax.transAxes, fill=False, clip_on=False,
+                                           lw=1.3 if k == 'zs3auto_last' else 0.8, edgecolor=OK if good else BAD))
+    json.dump(used, open(os.path.join(OUT, f'combo_tokencam{a.out_tag}.json'), 'w'), indent=1)
+    o = os.path.join(OUT, 'figs', f'Fig_TokenCAM_Combo{a.out_tag}')
+    fig.savefig(o + '.png', dpi=300); fig.savefig(o + '.pdf'); plt.close(fig); print('combo', o, flush=True)
+
+
+{'dump': dump, 'gallery': gallery, 'combo': combo, 'a1': a1, 'a5': a5, 'a8': a8}[a.mode]()
