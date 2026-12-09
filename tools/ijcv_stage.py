@@ -20,6 +20,12 @@ STAGES = [0, 2048, 4096, 8192, 20480]
 DNAME = {'cub_200': 'CUB 1-shot', 'cub_400': 'CUB 2-shot', 'cars_196': 'Cars 1-shot', 'aircraft_100': 'Aircraft 1-shot',
          'semiaves_3959': 'Semi-Aves'}
 OK, BAD = '#2ca02c', '#d62728'
+# same validated categorical palette / inks as tools/ijcv_vis.py
+BLUE, ORANGE, AQUA, VIOLET, RED = '#257de0', '#f2a600', '#00b894', '#6a4ce2', '#ec4647'
+INK, INK2, GRID, MUTE = '#191919', '#666666', '#e6e6e6', '#9a9a9a'
+SPACE_COL = {'clip': AQUA, 'dino': VIOLET}          # = Fixed CLIP / Fixed DINOv2 colours of A1/A5/A8
+SET_COL = {'cub_200': BLUE, 'cub_400': ORANGE, 'cars_196': AQUA, 'aircraft_100': VIOLET, 'semiaves_3959': RED}
+SNAME = {'clip': 'CLIP', 'dino': 'DINOv2'}
 ap = argparse.ArgumentParser()
 ap.add_argument('mode', choices=['prep', 'figs'])
 ap.add_argument('--settings', default='cub_200')
@@ -88,7 +94,7 @@ def prep():
         for it in STAGES:
             st = state(s, it)
             net = clip_vit_base_patch16_224_last(num_classes=int(d['num_classes']), **kw)
-            net.load_state_dict({k: v.float() if v.is_floating_point() else v for k, v in st['ema'].items()}, strict=True)
+            net.load_state_dict({(k[7:] if k.startswith('module.') else k): (v.float() if v.is_floating_point() else v) for k, v in st['ema'].items()}, strict=True)
             net = net.cuda().eval(); P = []
             with torch.no_grad(), torch.autocast('cuda', dtype=torch.float16):
                 for b in dl:
@@ -114,11 +120,11 @@ def prep():
         pick = np.random.RandomState(0).choice(len(up), 5, replace=False)
         import open_clip
         cm = open_clip.create_model('ViT-B-16', pretrained=None, force_quick_gelu=True)
-        sd = torch.load(d['zs_weights'], map_location='cpu', weights_only=False)
+        sd = torch.load(d.get('zs_weights') or os.path.join(a.weights, 'openai_clip_vit_b16_openclip.pt'), map_location='cpu', weights_only=False)
         sd = sd['state_dict'] if isinstance(sd, dict) and 'state_dict' in sd else sd
         cm.load_state_dict({(k[7:] if k.startswith('module.') else k): v for k, v in sd.items()}, strict=True); cm = cm.cuda().eval()
         from semilearn.nets.dinov2_ext.dinov2 import DINOv2
-        dm = DINOv2('base'); dm.load_state_dict(torch.load(os.path.join(FGSSL_WEIGHTS, 'dinov2_base.pth'), map_location='cpu'), strict=True)
+        dm = DINOv2('base'); dm.load_state_dict(torch.load(os.path.join(a.weights, 'dinov2_base.pth'), map_location='cpu'), strict=True)
         dm = dm.cuda().eval()
         blk = dm.blocks[-1]
         if isinstance(blk, torch.nn.ModuleList):
@@ -174,7 +180,7 @@ def img(p):
         return str(p)
     if _IDX is None:
         _IDX = {}
-        for r, _, fs in os.walk(a.data):
+        for r, _, fs in os.walk(a.data, followlinks=True):
             for f in fs:
                 _IDX['/'.join(os.path.join(r, f).replace('\\', '/').split('/')[-3:])] = os.path.join(r, f)
     return _IDX['/'.join(str(p).replace('\\', '/').split('/')[-3:])]
@@ -223,10 +229,12 @@ def load(s):
     return D
 
 
-def style(ax):
+def style(ax, grid='y'):
     for sp in ('top', 'right'):
         ax.spines[sp].set_visible(False)
-    ax.tick_params(labelsize=6, length=2, width=0.5)
+    ax.tick_params(length=2, width=0.6)
+    if grid:
+        ax.grid(axis=grid, color=GRID, lw=0.5, zorder=0); ax.set_axisbelow(True)
 
 
 def save(fig, name):
@@ -235,10 +243,26 @@ def save(fig, name):
     print('fig', o + '.{pdf,png}', flush=True)
 
 
+def norm01(c):
+    c = np.asarray(c, np.float32); return (c - c.min()) / (c.max() - c.min() + 1e-8)
+
+
+def xt(its):
+    return ['birth' if i == 0 else f'{i // 1024}k' for i in its]
+
+
+def title(ax, s, D=None):
+    t = DNAME[s] if D is None else f'{DNAME[s]}\n{SNAME[D["space"]]} teacher'
+    ax.set_title(t, pad=3, linespacing=1.1)
+
+
 CASES = [('S✗ T✓ F✓', lambda s, t, f: ~s & t & f), ('S✓ T✗ F✓', lambda s, t, f: s & ~t & f),
          ('S✗ T✗ F✓', lambda s, t, f: ~s & ~t & f), ('S✗ T✗ F✗', lambda s, t, f: ~s & ~t & ~f)]
+CASE_TXT = {'S✗ T✓ F✓': 'teacher corrects', 'S✓ T✗ F✓': 'student kept', 'S✗ T✗ F✓': 'fusion recovers',
+            'S✗ T✗ F✗': 'both fail'}
 
 
+# ------------------------------------------------------------------------------------------------------------- A3
 def a3(sets, Ds, plt):
     from matplotlib.patches import Rectangle
     rows, ex = [], {}
@@ -249,7 +273,6 @@ def a3(sets, Ds, plt):
             for name, f in CASES:
                 m = f(ok['ps'], ok['pt'], ok['pf'])
                 rows.append(dict(setting=s, iter=it, case=name, n=int(m.sum()), pct=100 * float(m.mean())))
-        # examples: at the final stage, one image per case (RandomState(0)); its trajectory is shown over the stages
         st = D[STAGES[-1]]; ok = {k: st[k].argmax(1) == y for k in ('ps', 'pt', 'pf')}
         rs = np.random.RandomState(0); ex[s] = []
         early = (D[STAGES[1]]['pf'].argmax(1) != y)
@@ -260,30 +283,52 @@ def a3(sets, Ds, plt):
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
     json.dump({s: [(n, None if i is None else str(Ds[s]['paths'][i]), c) for n, i, c in v] for s, v in ex.items()},
               open(os.path.join(OUT, 'A3_examples.json'), 'w'), indent=1)
+    # (a) case shares over training, all settings
+    cc = [BLUE, ORANGE, AQUA, MUTE]
+    fig, axs = plt.subplots(1, len(sets), figsize=(1.4 * len(sets) + 0.4, 1.75), squeeze=False, sharey=True)
+    for j, s in enumerate(sets):
+        ax = axs[0, j]; x = np.arange(len(STAGES) - 1)
+        for k, (name, _) in enumerate(CASES[:3]):
+            v = [next(r['pct'] for r in rows if r['setting'] == s and r['iter'] == it and r['case'] == name) for it in STAGES[1:]]
+            ax.plot(x, v, '-o', color=cc[k], lw=1.1, ms=3, mec='white', mew=0.5, label=CASE_TXT[name], zorder=3)
+        ax.set_xticks(x); ax.set_xticklabels(xt(STAGES[1:])); title(ax, s, Ds[s]); style(ax)
+        if j == 0:
+            ax.set_ylabel('share of unlabelled pool (%)')
+    h, l = axs[0, 0].get_legend_handles_labels()
+    fig.legend(h, l, loc='lower center', ncol=3, bbox_to_anchor=(0.5, -0.01), handlelength=1.6)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.4)
+    save(fig, 'Fig_Teacher_Correction_Share'); plt.close(fig)
+    # (b) one example per case: image + top-3 bars of student / teacher / fused at every stage
     for s in sets:
         D = Ds[s]; nm = names(s); st_ = STAGES[1:]; cases = [e for e in ex[s] if e[1] is not None]
-        W_ = 6.9; iw = 0.85; cw = (W_ - iw - 0.35) / len(st_); rh = 0.88; H = 0.2 + rh * len(cases)
-        fig = plt.figure(figsize=(W_, H))
-        for j, it in enumerate(st_):
-            fig.text((0.35 + iw + cw * (j + 0.5)) / W_, 1 - 0.1 / H, f'iteration {it}', ha='center', fontsize=7)
+        fig = plt.figure(figsize=(6.9, 0.45 + 1.05 * len(cases)))
+        Hh = 0.45 + 1.05 * len(cases)
+        gs = fig.add_gridspec(len(cases), 1 + len(st_), width_ratios=[0.9] + [1] * len(st_), wspace=0.3, hspace=0.5,
+                              left=0.02, right=0.965, top=1 - 0.32 / Hh, bottom=0.12 / Hh)
         for r, (cname, i, cnt) in enumerate(cases):
-            top = 1 - (0.2 + rh * r) / H; y = int(D['y'][i])
-            fig.text(0.17 / W_, top - rh / 2 / H, f'{cname}\n(n={cnt})', rotation=90, ha='center', va='center', fontsize=6)
-            ax = fig.add_axes([0.35 / W_, top - (rh - 0.06) / H, iw * 0.95 / W_, (rh - 0.08) / H])
-            ax.imshow(crop(D['paths'][i])); ax.set_axis_off()
-            ax.set_title(short(nm[y], 22), fontsize=5.3, pad=1.5, style='italic')
+            y = int(D['y'][i]); ax = fig.add_subplot(gs[r, 0]); ax.imshow(crop(D['paths'][i])); ax.set_axis_off()
+            ax.set_title(f'{CASE_TXT[cname]} (n={cnt})\n{short(nm[y], 22)}', fontsize=5.6, pad=2, linespacing=1.1)
             for j, it in enumerate(st_):
-                stt = D[it]; x0 = (0.35 + iw + cw * j + 0.06) / W_
-                for k, (lab, key) in enumerate((('S', 'ps'), ('T', 'pt'), ('F', 'pf'))):
-                    p = stt[key][i]; t3 = np.argsort(-p)[:3]
-                    s_ = '  '.join(f'{short(nm[c], 13)} {p[c]:.2f}' for c in t3)
-                    fig.text(x0, top - (0.16 + 0.22 * k) / H, f'{lab}: {s_}', fontsize=4.6, va='top',
-                             color=OK if t3[0] == y else BAD, family='DejaVu Sans')
+                ax = fig.add_subplot(gs[r, 1 + j]); stt = D[it]
+                if r == 0:
+                    ax.set_title(f'iteration {xt([it])[0]}', pad=3)
+                for k, (lab, key, col) in enumerate((('S', 'ps', BLUE), ('T', 'pt', VIOLET if D['space'] == 'dino' else AQUA),
+                                                     ('F', 'pf', RED))):
+                    p = stt[key][i]; c0 = int(p.argmax())
+                    ax.barh(k, p[y], color=col, height=0.62, zorder=2)
+                    ax.text(1.02, k, '✓' if c0 == y else '✗', color=OK if c0 == y else BAD, va='center', fontsize=6.5,
+                            transform=ax.get_yaxis_transform())
+                ax.set_xlim(0, 1); ax.set_ylim(2.6, -0.6); ax.set_yticks(range(3))
+                ax.set_yticklabels(['student', 'teacher', 'fused'] if j == 0 else [], fontsize=5.5)
+                ax.set_xticks([0, 0.5, 1]); ax.tick_params(axis='x', labelsize=5); style(ax, grid='x')
+                ax.tick_params(axis='y', length=0)
+        fig.text(0.995, 0.997, 'bar: true-class probability;  ✓/✗: argmax correct', ha='right', va='top', fontsize=5.5, color=INK2)
         save(fig, f'Fig_Teacher_Correction_Cases_{s}'); plt.close(fig)
 
 
+# ------------------------------------------------------------------------------------------------------------- A4
 def a4(sets, Ds, plt):
-    from matplotlib.patches import Rectangle
+    from matplotlib.lines import Line2D
     rows = []
     for s in sets:
         D = Ds[s]; y = D['y']; C = D['C']
@@ -300,7 +345,7 @@ def a4(sets, Ds, plt):
                     E = D['demb']
                     Wm = st['Wd'] if (D['space'] == 'dino' and st['Wd'] is not None) else \
                         protos(D['demb'], D['lb_demb'], D['lb_y'], st['pl'], st['conf'], C)
-                Sm = Wm @ E.T                                      # [C, N]
+                Sm = Wm @ E.T
                 top = np.argsort(-Sm, 1)[:, :20]
                 pur = {k: float(np.mean((y[top[:, :k]] == np.arange(C)[:, None]).mean(1))) for k in (5, 10, 20)}
                 rows.append(dict(setting=s, iter=it, space=sp, actual=(sp == D['space']) or it == 0,
@@ -308,51 +353,50 @@ def a4(sets, Ds, plt):
                 st.setdefault('ret', {})[sp] = top
     with open(os.path.join(OUT, 'A4_purity.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
-    # purity curves
-    fig, axs = plt.subplots(1, len(sets), figsize=(6.9, 1.8), squeeze=False)
+    # purity@10 per stage; every point sits at its own iteration (birth = CLIP text prototypes, shared by both spaces)
+    fig, axs = plt.subplots(1, len(sets), figsize=(1.4 * len(sets) + 0.4, 1.8), squeeze=False)
     for j, s in enumerate(sets):
-        ax = axs[0, j]; sp_act = Ds[s]['space']
-        for k, ls in ((5, '-'), (10, '--'), (20, ':')):
-            for sp, col in (('clip', '#1f77b4'), ('dino', '#ff7f0e')):
-                rr = [r for r in rows if r['setting'] == s and (r['space'] == sp or (r['iter'] == 0 and sp == sp_act))]
-                rr = sorted(rr, key=lambda r: r['iter'])
-                if sp != sp_act:
-                    rr = [r for r in rr if r['space'] == sp]
-                ax.plot(range(len(rr)), [r[f'purity{k}'] for r in rr], ls, color=col, lw=0.9 if sp == sp_act else 0.6,
-                        alpha=1 if sp == sp_act else 0.5, marker='o', ms=1.8)
-        ax.set_xticks(range(len(STAGES))); ax.set_xticklabels(['birth'] + [f'{i//1024}k' for i in STAGES[1:]], fontsize=5.5)
-        ax.set_title(DNAME[s] + f' (teacher: {"DINOv2" if sp_act == "dino" else "CLIP"})', fontsize=6.5, pad=2)
+        ax = axs[0, j]; act = Ds[s]['space']; birth = next(r for r in rows if r['setting'] == s and r['iter'] == 0)
+        for sp in ('clip', 'dino'):
+            rr = sorted([r for r in rows if r['setting'] == s and r['space'] == sp and r['iter'] > 0], key=lambda r: r['iter'])
+            xs = [0] + [STAGES.index(r['iter']) for r in rr]; v = [birth['purity10']] + [r['purity10'] for r in rr]
+            used = sp == act
+            ax.plot(xs, v, ls='-' if used else (0, (2.5, 1.5)), color=SPACE_COL[sp], lw=1.4 if used else 0.9,
+                    marker='o' if used else None, ms=3, mec='white', mew=0.5, zorder=3 if used else 2)
+            ax.text(xs[-1] + 0.12, v[-1], f'{v[-1]:.0f}', va='center', fontsize=5.5, color=INK,
+                    weight='bold' if used else 'normal')
+        ax.plot([0], [birth['purity10']], 'o', color=INK2, ms=3, zorder=4)
+        ax.set_xticks(range(len(STAGES))); ax.set_xticklabels(xt(STAGES)); ax.set_xlim(-0.3, len(STAGES) - 0.4)
+        title(ax, s, Ds[s]); style(ax)
         if j == 0:
-            ax.set_ylabel('macro purity@K (%)')
-        style(ax)
-    from matplotlib.lines import Line2D
-    fig.legend([Line2D([], [], color='k', ls=l) for l in ('-', '--', ':')] +
-               [Line2D([], [], color=c) for c in ('#1f77b4', '#ff7f0e')],
-               ['K=5', 'K=10', 'K=20', 'CLIP-space prototypes', 'DINOv2-space prototypes'], loc='lower center', ncol=5,
-               frameon=False, fontsize=5.8, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=0.6)
+            ax.set_ylabel('class purity of top-10 (%)')
+    fig.legend([Line2D([], [], color=AQUA, lw=1.4), Line2D([], [], color=VIOLET, lw=1.4),
+                Line2D([], [], color=INK2, lw=1.4, marker='o', ms=3), Line2D([], [], color=INK2, lw=0.9, ls=(0, (2.5, 1.5))),
+                Line2D([], [], color=INK2, marker='o', lw=0, ms=3)],
+               ['CLIP-space prototypes', 'DINOv2-space prototypes', 'space used by CrossPrior', 'other space (offline)',
+                'birth: CLIP text'], loc='lower center', ncol=5, bbox_to_anchor=(0.5, -0.01), handlelength=1.8)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.5)
     save(fig, 'Fig_Prototype_Purity_Evolution'); plt.close(fig)
-    # retrieval grids: 3 classes (RandomState(0)), rows = stages, 5 nearest pool images in the actual teacher space
     for s in sets:
         D = Ds[s]; nm = names(s); sp = D['space']; cls = np.random.RandomState(0).choice(D['C'], 3, replace=False)
-        nr = len(STAGES); W_ = 6.9; lab = 0.42; cw = (W_ - lab) / 15; H = 0.18 + cw * nr
+        nr = len(STAGES); W_ = 6.9; lab = 0.42; cw = (W_ - lab - 0.1) / 15; H = 0.22 + cw * nr
         fig = plt.figure(figsize=(W_, H))
         for g, c in enumerate(cls):
-            fig.text((lab + cw * (5 * g + 2.5)) / W_, 1 - 0.08 / H, short(nm[c], 30), ha='center', fontsize=6.3, style='italic')
+            x0 = lab + cw * 5 * g + 0.05 * g
+            fig.text((x0 + cw * 2.5) / W_, 1 - 0.1 / H, short(nm[c], 30), ha='center', va='center', fontsize=6.5, color=INK)
             for r, it in enumerate(STAGES):
                 top = D[it]['ret'].get(sp if it else 'clip')[c][:5]
                 if g == 0:
-                    fig.text(0.38 * lab / W_, 1 - (0.18 + cw * (r + 0.5)) / H, 'birth' if it == 0 else f'{it//1024}k',
-                             ha='center', va='center', fontsize=6)
+                    fig.text(0.5 * lab / W_, 1 - (0.22 + cw * (r + 0.5)) / H, xt([it])[0], ha='center', va='center', fontsize=6.5)
                 for k, i in enumerate(top):
-                    ax = fig.add_axes([(lab + cw * (5 * g + k)) / W_ + 0.0015, 1 - (0.18 + cw * (r + 1)) / H + 0.002,
-                                       cw / W_ * 0.94, cw / H * 0.94])
+                    ax = fig.add_axes([(x0 + cw * k) / W_, 1 - (0.22 + cw * (r + 1)) / H, cw / W_ * 0.95, cw / H * 0.95])
                     ax.imshow(crop(D['paths'][i])); ax.set_xticks([]); ax.set_yticks([])
                     for sp_ in ax.spines.values():
-                        sp_.set_edgecolor(OK if D['y'][i] == c else BAD); sp_.set_linewidth(1.1)
+                        sp_.set_edgecolor(OK if D['y'][i] == c else BAD); sp_.set_linewidth(1.2)
         save(fig, f'Fig_Prototype_Retrieval_{s}'); plt.close(fig)
 
 
+# ------------------------------------------------------------------------------------------------------------- A6
 def a6(sets, Ds, plt):
     rows, dist = [], {}
     for s in sets:
@@ -369,8 +413,7 @@ def a6(sets, Ds, plt):
                                  mean_drank=float(dr[m].mean()) if m.any() else float('nan'),
                                  fused_correct_pct=100 * float(f_ok[m].mean()) if m.any() else float('nan')))
                 dist[(s, it, name)] = dp[m]
-            rows.append(dict(setting=s, iter=it, case='summary', n=n,
-                             mean_dprob=float('nan'), mean_drank=float('nan'),
+            rows.append(dict(setting=s, iter=it, case='summary', n=n, mean_dprob=float('nan'), mean_drank=float('nan'),
                              fused_correct_pct=float('nan'),
                              teacher_to_fusion_success=100 * float(f_ok[t_ok & ~s_ok].mean()) if (t_ok & ~s_ok).any() else float('nan'),
                              student_retention=100 * float(f_ok[s_ok & ~t_ok].mean()) if (s_ok & ~t_ok).any() else float('nan'),
@@ -379,54 +422,59 @@ def a6(sets, Ds, plt):
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with open(os.path.join(OUT, 'A6_fusion.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=keys, restval=''); w.writeheader(); w.writerows(rows)
-    cases = ['T✓ S✗', 'S✓ T✗', 'both ✓', 'both ✗']; cols = plt.get_cmap('tab10').colors
-    fig, axs = plt.subplots(1, len(sets), figsize=(6.9, 1.9), squeeze=False, sharey=True)
+    cases = ['T✓ S✗', 'S✓ T✗', 'both ✓', 'both ✗']; cc = [BLUE, ORANGE, AQUA, MUTE]
+    labs = ['teacher ✓, student ✗', 'student ✓, teacher ✗', 'both ✓', 'both ✗']
+    from matplotlib.lines import Line2D
+    fig, axs = plt.subplots(1, len(sets), figsize=(1.4 * len(sets) + 0.4, 1.9), squeeze=False, sharey=True)
     for j, s in enumerate(sets):
-        ax = axs[0, j]; pos = 0; ticks = []
+        ax = axs[0, j]
         for g, it in enumerate(STAGES[1:]):
             for k, cname in enumerate(cases):
-                v = dist[(s, it, cname)]
+                v = dist[(s, it, cname)]; x = g + (k - 1.5) * 0.2
                 if len(v) > 1:
-                    vp = ax.violinplot([v], positions=[pos], widths=0.8, showmedians=True, showextrema=False)
-                    vp['bodies'][0].set_facecolor(cols[k]); vp['bodies'][0].set_edgecolor('none'); vp['bodies'][0].set_alpha(0.75)
-                    vp['cmedians'].set_color('k'); vp['cmedians'].set_linewidth(0.5)
-                pos += 1
-            ticks.append(pos - 2.5); pos += 1
-        ax.axhline(0, color='0.5', lw=0.5, ls='--'); ax.set_xticks(ticks); ax.set_xticklabels([f'{i//1024}k' for i in STAGES[1:]])
-        ax.set_title(DNAME[s], fontsize=6.5, pad=2); style(ax)
+                    q1, md, q3 = np.percentile(v, [25, 50, 75])
+                    ax.plot([x, x], [q1, q3], color=cc[k], lw=2.2, solid_capstyle='round', zorder=2)
+                    ax.plot([x], [md], 'o', color=cc[k], ms=2.6, mec='white', mew=0.5, zorder=3)
+        ax.axhline(0, color=INK2, lw=0.5, ls=(0, (2, 2)), zorder=1)
+        ax.set_xticks(range(len(STAGES) - 1)); ax.set_xticklabels(xt(STAGES[1:])); title(ax, s, Ds[s]); style(ax)
         if j == 0:
-            ax.set_ylabel('Δ true-class prob. (fused − student)', fontsize=6)
-    fig.legend([plt.Rectangle((0, 0), 1, 1, color=cols[k]) for k in range(4)], ['teacher ✓ student ✗', 'student ✓ teacher ✗',
-               'both ✓', 'both ✗'], loc='lower center', ncol=4, frameon=False, fontsize=6, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=0.5)
+            ax.set_ylabel('Δ true-class prob.\n(fused − student)', linespacing=1.1)
+    fig.legend([Line2D([], [], color=c, lw=2.2) for c in cc] + [Line2D([], [], color=INK2, marker='o', lw=0, ms=2.6)],
+               labs + ['median (bar: IQR)'], loc='lower center', ncol=5, bbox_to_anchor=(0.5, -0.01), handlelength=1.4)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.4)
     save(fig, 'Fig_Prediction_Fusion_Analysis'); plt.close(fig)
-    # triptychs: 3 real cases (teacher ✓ student ✗ at the final stage, RandomState(0)); one shared class order (fused top-5)
     s = sets[0]; D = Ds[s]; st = D[STAGES[-1]]; y = D['y']; nm = names(s)
     m = np.where((st['pt'].argmax(1) == y) & (st['ps'].argmax(1) != y))[0]
     pick = np.random.RandomState(0).choice(m, min(3, len(m)), replace=False) if len(m) else []
     if len(pick):
-        fig, axs = plt.subplots(len(pick), 4, figsize=(6.9, 1.25 * len(pick)), squeeze=False,
-                                gridspec_kw={'width_ratios': [0.8, 1, 1, 1]})
+        fig, axs = plt.subplots(len(pick), 4, figsize=(6.9, 1.2 * len(pick)), squeeze=False,
+                                gridspec_kw={'width_ratios': [0.62, 1, 1, 1], 'wspace': 0.75})
         for r, i in enumerate(pick):
             order = np.argsort(-st['pf'][i])[:5]
             axs[r, 0].imshow(crop(D['paths'][i])); axs[r, 0].set_axis_off()
-            axs[r, 0].set_title(short(nm[y[i]], 22), fontsize=5.5, pad=1.5, style='italic')
+            axs[r, 0].set_title(short(nm[y[i]], 22), fontsize=5.6, pad=2)
             for k, (lab, key) in enumerate((('student', 'ps'), ('teacher', 'pt'), ('fused', 'pf'))):
                 ax = axs[r, k + 1]; p = st[key][i][order]
-                ax.barh(range(5), p, color=[OK if c == y[i] else '0.65' for c in order], height=0.7)
-                ax.set_yticks(range(5)); ax.set_yticklabels([short(nm[c], 16) for c in order], fontsize=5)
-                ax.invert_yaxis(); ax.set_xlim(0, 1); style(ax)
+                ax.barh(range(5), p, color=[RED if c == y[i] else '#cfcfcf' for c in order], height=0.66, zorder=2)
+                for q, v in enumerate(p):
+                    ax.text(v + 0.02, q, f'{v:.2f}', va='center', fontsize=5, color=INK)
+                ax.set_yticks(range(5)); ax.set_yticklabels([short(nm[c], 16) for c in order] if k == 0 else [], fontsize=5)
+                ax.invert_yaxis(); ax.set_xlim(0, 1.15); ax.set_xticks([0, 0.5, 1]); style(ax, grid='x'); ax.tick_params(axis='y', length=0)
                 if r == 0:
-                    ax.set_title(lab, fontsize=6.5, pad=2)
-        fig.tight_layout(w_pad=0.4, h_pad=0.4)
+                    ax.set_title(lab, pad=3)
+        fig.text(0.99, 0.005, 'red bar = true class', ha='right', fontsize=5.5, color=INK2)
+        fig.subplots_adjust(left=0.01, right=0.98, top=0.92, bottom=0.08, hspace=0.45)
         save(fig, f'Fig_Prediction_Fusion_Examples_{s}'); plt.close(fig)
 
 
+# ------------------------------------------------------------------------------------------------------------- A7
 def a7(sets, Ds, plt):
+    from matplotlib.lines import Line2D
     def mstats(p):
         q = np.sort(p, 1); ent = -(p * np.log(p + 1e-12)).sum(1)
         return q[:, -1], ent, q[:, -1] - q[:, -2]
     rows, dists, curves = [], {}, []
+    KS = ['CLIP reference', 'DINOv2 s=100', 'DINOv2 calibrated', 'DINOv2 calibrated + Sinkhorn']
     for s in sets:
         D = Ds[s]
         if D['space'] != 'dino':
@@ -435,61 +483,76 @@ def a7(sets, Ds, plt):
             st = D[it]; cos = D['demb'] @ st['Wd'].T
             sm = lambda z: (lambda e: e / e.sum(1, keepdims=True))(np.exp(z - z.max(1, keepdims=True)))
             ref = sm(100.0 * D['emb'] @ st['W'].T)
-            dist = {'CLIP reference': ref, 'DINOv2, s = 100': sm(100.0 * cos), 'DINOv2, calibrated': sm(float(st['t']) * cos),
-                    'DINOv2, + Sinkhorn': st['pt']}
+            dist = dict(zip(KS, (ref, sm(100.0 * cos), sm(float(st['t']) * cos), st['pt'])))
             for k, p in dist.items():
                 mp, ent, mg = mstats(p)
                 rows.append(dict(setting=s, iter=it, dist=k, mean_maxprob=float(mp.mean()), mean_entropy=float(ent.mean()),
                                  mean_top12_margin=float(mg.mean())))
                 if it == STAGES[-1]:
                     dists[(s, k)] = (mp, ent)
-            pre = dist['DINOv2, calibrated'].argmax(1); post = st['pt'].argmax(1)
+            pre = dist[KS[2]].argmax(1); post = st['pt'].argmax(1)
             dists[(s, 'freq', it)] = (np.sort(np.bincount(pre, minlength=D['C']))[::-1], np.sort(np.bincount(post, minlength=D['C']))[::-1])
             curves.append(dict(setting=s, iter=it, kappa=float(st['target']), s=float(st['t']),
-                               calibrated_mean_maxprob=float(dist['DINOv2, calibrated'].max(1).mean()),
+                               calibrated_mean_maxprob=float(dist[KS[2]].max(1).mean()),
                                sinkhorn_mean_maxprob=float(st['pt'].max(1).mean())))
     if not rows:
         return
     for fn, rr in (('A7_sharpness.csv', rows), ('A7_calibration_curve.csv', curves)):
         with open(os.path.join(OUT, fn), 'w', newline='') as f:
             w = csv.DictWriter(f, fieldnames=list(rr[0])); w.writeheader(); w.writerows(rr)
-    ss = list(dict.fromkeys(r['setting'] for r in rows)); ks = ['CLIP reference', 'DINOv2, s = 100', 'DINOv2, calibrated', 'DINOv2, + Sinkhorn']
-    cols = ['#7f7f7f', '#d62728', '#1f77b4', '#2ca02c']
-    fig, axs = plt.subplots(3, len(ss), figsize=(6.9, 4.2), squeeze=False)
+    ss = list(dict.fromkeys(r['setting'] for r in rows)); cc = [MUTE, ORANGE, BLUE, RED]
+    from scipy.stats import gaussian_kde
+    fig, axs = plt.subplots(2, len(ss), figsize=(1.75 * len(ss) + 0.5, 2.9), squeeze=False)
+    xs = np.linspace(0, 1, 200)
     for j, s in enumerate(ss):
-        for k, nmk in enumerate(ks):
-            mp, ent = dists[(s, nmk)]
-            axs[0, j].hist(mp, bins=40, range=(0, 1), histtype='step', density=True, color=cols[k], lw=0.9)
-            axs[1, j].hist(ent, bins=40, histtype='step', density=True, color=cols[k], lw=0.9)
-        axs[0, j].set_title(DNAME[s], fontsize=6.5, pad=2); axs[0, j].set_xlabel('max prob.', fontsize=6)
-        axs[1, j].set_xlabel('entropy', fontsize=6)
-        cc = sorted([c for c in curves if c['setting'] == s], key=lambda c: c['iter']); x = range(len(cc))
-        ax = axs[2, j]; ax.plot(x, [c['kappa'] for c in cc], '-o', ms=2, lw=0.9, color='#7f7f7f', label='κ (CLIP ref.)')
-        ax.plot(x, [c['calibrated_mean_maxprob'] for c in cc], '--o', ms=2, lw=0.9, color='#1f77b4', label='calibrated mean max')
-        ax.plot(x, [c['sinkhorn_mean_maxprob'] for c in cc], ':o', ms=2, lw=0.9, color='#2ca02c', label='after Sinkhorn')
-        ax2 = ax.twinx(); ax2.plot(x, [c['s'] for c in cc], '-s', ms=2, lw=0.7, color='#9467bd'); ax2.set_ylabel('s', fontsize=6, color='#9467bd')
-        ax2.tick_params(labelsize=5.5, length=2, width=0.5, colors='#9467bd')
-        ax.set_xticks(list(x)); ax.set_xticklabels([f'{c["iter"]//1024}k' for c in cc]); ax.set_ylim(0, 1)
-        for ax_ in axs[:, j]:
-            style(ax_); ax_.set_yticks([]) if ax_ in (axs[0, j], axs[1, j]) else None
-    fig.legend([plt.Line2D([], [], color=c) for c in cols], ks, loc='upper center', ncol=4, frameon=False, fontsize=6)
-    axs[2, 0].legend(frameon=False, fontsize=5, loc='lower left')
-    fig.tight_layout(rect=(0, 0, 1, 0.95), h_pad=0.6, w_pad=0.6)
+        for k, nmk in enumerate(KS):     # max-probability density at the final stage
+            mp, _ = dists[(s, nmk)]
+            try:
+                d = gaussian_kde(mp, bw_method=0.15)(xs)
+            except Exception:
+                d = np.histogram(mp, bins=200, range=(0, 1), density=True)[0]
+            lw = 1.3 if k in (0, 3) else 0.9
+            ax = axs[0, j]; ax.plot(xs, d, color=cc[k], lw=lw, ls='-' if k != 0 else (0, (3, 1.5)), zorder=2 + k)
+            ax.axvline(mp.mean(), color=cc[k], lw=0.5, ymax=0.08)
+        cap = 1.6 * max(gaussian_kde(dists[(s, k_)][0], bw_method=0.15)(xs).max() for k_ in (KS[0], KS[2], KS[3]))
+        ax.set_ylim(0, cap); mp1 = dists[(s, KS[1])][0].mean()
+        ax.annotate('', xy=(0.97, cap * 0.98), xytext=(0.97, cap * 0.78), arrowprops=dict(arrowstyle='->', color=ORANGE, lw=0.8))
+        ax.text(0.95, cap * 0.88, 'peak off-scale', ha='right', va='center', fontsize=5, color=INK2)
+        ax.set_xlim(0, 1); ax.set_yticks([]); ax.set_xlabel('teacher max probability (20k)'); title(ax, s); style(ax, grid=None)
+        cv = sorted([c for c in curves if c['setting'] == s], key=lambda c: c['iter']); x = np.arange(len(cv))
+        ax = axs[1, j]
+        ax.plot(x, [c['kappa'] for c in cv], color=MUTE, lw=1.3, ls=(0, (3, 1.5)))
+        ax.plot(x, [c['calibrated_mean_maxprob'] for c in cv], 'o', color=BLUE, ms=3.5, mec='white', mew=0.5, zorder=3)
+        ax.plot(x, [c['sinkhorn_mean_maxprob'] for c in cv], '-o', color=RED, lw=1.1, ms=3, mec='white', mew=0.5, zorder=3)
+        for q, c in enumerate(cv):
+            ax.text(q, 0.08, f's={c["s"]:.0f}', ha='center', fontsize=5, color=INK2)
+        ax.set_xticks(x); ax.set_xticklabels(xt([c['iter'] for c in cv])); ax.set_ylim(0, 1); ax.set_xlim(-0.4, len(cv) - 0.6); style(ax)
+        if j == 0:
+            ax.set_ylabel('mean max prob.')
+    fig.legend([Line2D([], [], color=cc[0], lw=1.3, ls=(0, (3, 1.5))), Line2D([], [], color=cc[1], lw=0.9),
+                Line2D([], [], color=cc[2], lw=0.9, marker='o', ms=3.5), Line2D([], [], color=cc[3], lw=1.3, marker='o', ms=3)],
+               ['CLIP reference (top: density; bottom: target κ)', 'DINOv2, s = 100 (uncalibrated)',
+                'DINOv2, calibrated s (top: density; bottom: dots)',
+                'DINOv2, calibrated + Sinkhorn (teacher)'], loc='lower center', ncol=2, bbox_to_anchor=(0.5, -0.01), handlelength=1.8)
+    fig.tight_layout(rect=(0, 0.13, 1, 1), h_pad=0.8, w_pad=0.6)
     save(fig, 'Fig_Sharpness_Calibration'); plt.close(fig)
-    fig, axs = plt.subplots(1, len(ss), figsize=(6.9, 1.6), squeeze=False)
+    fig, axs = plt.subplots(1, len(ss), figsize=(1.75 * len(ss) + 0.5, 1.7), squeeze=False)
     for j, s in enumerate(ss):
         pre, post = dists[(s, 'freq', STAGES[-1])]; ax = axs[0, j]
-        ax.plot(pre, color='#1f77b4', lw=0.9, label='before Sinkhorn'); ax.plot(post, color='#2ca02c', lw=0.9, label='after Sinkhorn')
-        ax.axhline(len(Ds[s]['y']) / Ds[s]['C'], color='0.5', lw=0.5, ls='--')
-        ax.set_title(DNAME[s], fontsize=6.5, pad=2); ax.set_xlabel('classes (sorted)', fontsize=6)
+        ax.plot(pre, color=BLUE, lw=1.1, label='before Sinkhorn'); ax.plot(post, color=RED, lw=1.3, label='after Sinkhorn (teacher)')
+        ax.axhline(len(Ds[s]['y']) / Ds[s]['C'], color=INK2, lw=0.6, ls=(0, (2, 2)), label='uniform')
+        title(ax, s); ax.set_xlabel('classes, sorted by count'); style(ax)
         if j == 0:
-            ax.set_ylabel('# predicted', fontsize=6); ax.legend(frameon=False, fontsize=5.5)
-        style(ax)
-    fig.tight_layout(w_pad=0.6)
+            ax.set_ylabel('# pool images predicted')
+    h, l = axs[0, 0].get_legend_handles_labels()
+    fig.legend(h, l, loc='lower center', ncol=3, bbox_to_anchor=(0.5, -0.01), handlelength=1.8)
+    fig.tight_layout(rect=(0, 0.12, 1, 1), w_pad=0.6)
     save(fig, 'Fig_Class_Balancing_Analysis'); plt.close(fig)
 
 
+# ------------------------------------------------------------------------------------------------------------- A9
 def a9(sets, Ds, plt):
+    from matplotlib.lines import Line2D
     rows, per = [], {}
     for s in sets:
         D = Ds[s]; y = D['y']; st = D[STAGES[-1]]; ps, pt = st['ps'], st['pt']; n = len(y)
@@ -505,58 +568,64 @@ def a9(sets, Ds, plt):
         per[s] = dict(conf_same=conf[same], conf_diff=conf[bw & ~same], rank=rank[bw], cum=cum, pairs=pairs.most_common(20))
     with open(os.path.join(OUT, 'A9_residual.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
-    cols = plt.get_cmap('tab10').colors
-    fig, axs = plt.subplots(1, 3, figsize=(6.9, 1.8))
-    for k, s in enumerate(sets):
-        P = per[s]
-        axs[0].hist(P['conf_same'], bins=30, range=(0, 1), histtype='step', density=True, color=cols[k], lw=0.9, label=DNAME[s])
-        axs[0].hist(P['conf_diff'], bins=30, range=(0, 1), histtype='step', density=True, color=cols[k], lw=0.7, ls=':')
-        h = np.bincount(np.minimum(P['rank'], 11), minlength=12)[1:] / max(len(P['rank']), 1)
-        axs[1].plot(range(1, 12), h, '-o', ms=1.8, lw=0.9, color=cols[k])
-        axs[2].plot(np.arange(1, len(P['cum']) + 1), P['cum'], lw=0.9, color=cols[k])
-    axs[0].set_xlabel('student confidence on joint errors\n(solid: same wrong class, dotted: different)', fontsize=5.8)
-    axs[1].set_xlabel('true-class rank in student (11 = ≥11)', fontsize=5.8); axs[1].set_xticks([1, 2, 3, 5, 10])
-    axs[2].set_xlabel('# (true, predicted) class pairs', fontsize=5.8); axs[2].set_xscale('log'); axs[2].set_ylabel('cum. share', fontsize=6)
-    axs[0].legend(frameon=False, fontsize=5.5)
-    for ax in axs:
-        style(ax)
-    fig.tight_layout(w_pad=0.8)
+    fig, axs = plt.subplots(1, 3, figsize=(6.9, 1.95), gridspec_kw={'width_ratios': [1.1, 1, 1]})
+    yy = np.arange(len(sets))[::-1]
+    for q, s in enumerate(sets):      # (a) joint errors: share with the same wrong class, as a stacked bar
+        r = next(o for o in rows if o['setting'] == s)
+        axs[0].barh(yy[q], r['same_wrong_pct'], color=SET_COL[s], height=0.62, zorder=2)
+        axs[0].barh(yy[q], 100 - r['same_wrong_pct'], left=r['same_wrong_pct'], color=SET_COL[s], alpha=0.3, height=0.62, zorder=2)
+        axs[0].text(r['same_wrong_pct'] - 2, yy[q], f'{r["same_wrong_pct"]:.0f}%', ha='right', va='center', fontsize=5.5, color='white',
+                    weight='bold')
+    axs[0].set_yticks(yy); axs[0].set_yticklabels([DNAME[s] for s in sets]); axs[0].set_xlim(0, 100); axs[0].tick_params(axis='y', length=0)
+    axs[0].set_xlabel('joint errors: same wrong class (solid)\nvs different (light), %', linespacing=1.1); style(axs[0], grid='x')
+    for s in sets:
+        P = per[s]; h = np.bincount(np.minimum(P['rank'], 11), minlength=12)[1:] / max(len(P['rank']), 1)
+        axs[1].plot(range(1, 12), 100 * np.cumsum(h), '-o', ms=2.4, lw=1.1, color=SET_COL[s], mec='white', mew=0.4)
+        axs[2].plot(np.arange(1, len(P['cum']) + 1), 100 * P['cum'], lw=1.2, color=SET_COL[s])
+    axs[1].set_xlabel('true class within student top-k'); axs[1].set_ylabel('cum. % of joint errors')
+    axs[1].set_xticks([1, 2, 3, 5, 10, 11]); axs[1].set_xticklabels(['1', '2', '3', '5', '10', 'all'])
+    axs[1].set_ylim(0, 100); style(axs[1])
+    axs[2].set_xlabel('# confusion pairs (ranked)'); axs[2].set_ylabel('cum. % of joint errors')
+    axs[2].set_xscale('log'); axs[2].set_ylim(0, 100); style(axs[2])
+    fig.legend([Line2D([], [], color=SET_COL[s], lw=1.4) for s in sets], [DNAME[s] for s in sets], loc='lower center',
+               ncol=len(sets), bbox_to_anchor=(0.5, -0.01), handlelength=1.6)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=0.8)
     save(fig, 'Fig_Residual_Shared_Error_Analysis'); plt.close(fig)
-    for s in sets:   # top-20 confused pairs heatmap (rows: true, cols: predicted)
-        P = per[s]; nm = names(s)
-        ts = list(dict.fromkeys(t for (t, _), _ in P['pairs'])); ps_ = list(dict.fromkeys(p for (_, p), _ in P['pairs']))
-        M = np.zeros((len(ts), len(ps_)))
-        for (t, p), c in P['pairs']:
-            M[ts.index(t), ps_.index(p)] = c
-        fig, ax = plt.subplots(figsize=(3.4, 3.0))
-        ax.imshow(M, cmap='Reds'); ax.set_yticks(range(len(ts))); ax.set_yticklabels([short(nm[t], 18) for t in ts], fontsize=4.5)
-        ax.set_xticks(range(len(ps_))); ax.set_xticklabels([short(nm[p], 18) for p in ps_], fontsize=4.5, rotation=90)
-        ax.set_xlabel('predicted (student)', fontsize=6); ax.set_ylabel('true', fontsize=6)
+    for s in sets:   # 15 most frequent (true -> predicted) joint-error pairs
+        P = per[s]; nm = names(s); pr = P['pairs'][:15]; tot = max(len(P['rank']), 1)
+        fig, ax = plt.subplots(figsize=(3.4, 0.35 + 0.16 * len(pr)))
+        yy = np.arange(len(pr))[::-1]
+        ax.barh(yy, [c for _, c in pr], color=SET_COL[s], height=0.66, zorder=2)
+        for q, ((t, p_), c) in enumerate(pr):
+            ax.text(c + 0.3, yy[q], f'{c}', va='center', fontsize=5, color=INK)
+        ax.set_yticks(yy); ax.set_yticklabels([f'{short(nm[t], 20)} → {short(nm[p_], 20)}' for (t, p_), _ in pr], fontsize=5)
+        ax.set_xlabel(f'# joint errors (of {tot})'); ax.tick_params(axis='y', length=0); style(ax, grid='x')
+        fig.suptitle(f'{DNAME[s]}: most frequent joint errors (true → predicted)', fontsize=7, weight='bold')
         fig.tight_layout(); save(fig, f'Fig_Residual_Pairs_{s}'); plt.close(fig)
 
 
+# ------------------------------------------------------------------------------------------------------------- A2
 def a2(sets, Ds, plt):
-    cols = ['Input', 'CLIP prototype', 'DINOv2 prototype', 'Student']
-    rows = [(s, i) for s in sets for i in range(len(Ds[s]['P']['a2_idx']))]
-    W_ = 3.4; lab = 0.16; cw = (W_ - lab) / 4; H = 0.14 + cw * len(rows)
-    fig = plt.figure(figsize=(W_, H))
-    for j, n in enumerate(cols):
-        fig.text((lab + cw * (j + 0.5)) / W_, 1 - 0.07 / H, n, ha='center', va='center', fontsize=6.5)
-    meta = []
-    r0 = 0
-    for s in sets:
-        D = Ds[s]; P = D['P']; nm = names(s); k = len(P['a2_idx'])
-        fig.text(0.4 * lab / W_, 1 - (0.14 + cw * (r0 + k / 2)) / H, DNAME[s] + f' ({"DINOv2" if D["space"] == "dino" else "CLIP"} teacher)',
-                 rotation=90, ha='center', va='center', fontsize=6)
+    """One big column per setting (same layout as the A1 combo figure); rows = the 5 RandomState(0) pool images."""
+    cols = ['Input', 'CLIP\nprototype', 'DINOv2\nprototype', 'Student']
+    k = max(len(Ds[s]['P']['a2_idx']) for s in sets); cw, gap, sg, hd = 0.62, 0.025, 0.16, 0.62
+    bw = 4 * (cw + gap) - gap; W = 0.05 + len(sets) * bw + (len(sets) - 1) * sg + 0.05; H = hd + k * (cw + gap)
+    fig = plt.figure(figsize=(W, H)); meta = []
+    for b, s in enumerate(sets):
+        D = Ds[s]; P = D['P']; nm = names(s); x0 = 0.05 + b * (bw + sg)
+        fig.text((x0 + bw / 2) / W, (H - 0.12) / H, f'{DNAME[s]} ({SNAME[D["space"]]} teacher)', ha='center', va='center',
+                 fontsize=7, weight='bold', color=INK)
+        for j, n in enumerate(cols):
+            used = (j == 1 and D['space'] == 'clip') or (j == 2 and D['space'] == 'dino')
+            fig.text((x0 + j * (cw + gap) + cw / 2) / W, (H - 0.2 - (hd - 0.2) / 2) / H, n, ha='center', va='center',
+                     fontsize=6.5, linespacing=1.0, color=INK, weight='bold' if used else 'normal')
         for q, i in enumerate(P['a2_idx']):
-            im = crop(D['paths'][i]); r = r0 + q; meta.append(dict(setting=s, image=str(D['paths'][i]), cls=nm[D['y'][i]]))
+            im = crop(D['paths'][i]); top = H - hd - q * (cw + gap); meta.append(dict(setting=s, image=str(D['paths'][i]), cls=nm[D['y'][i]]))
             for j in range(4):
-                ax = fig.add_axes([(lab + cw * j) / W_, 1 - (0.14 + cw * (r + 1)) / H, cw / W_ * 0.97, cw / H * 0.97])
-                ax.imshow(im); ax.set_axis_off()
+                ax = fig.add_axes([(x0 + j * (cw + gap)) / W, (top - cw) / H, cw / W, cw / H]); ax.imshow(im); ax.set_axis_off()
                 if j:
-                    c = P[['a2_clip', 'a2_dino', 'a2_student'][j - 1]][q]; c = (c - c.min()) / (c.max() - c.min() + 1e-8)
-                    ax.imshow(c, cmap='inferno', alpha=0.55, extent=(-0.5, 223.5, 223.5, -0.5), interpolation='bilinear', vmin=0, vmax=1)
-        r0 += k
+                    c = norm01(P[['a2_clip', 'a2_dino', 'a2_student'][j - 1]][q])
+                    ax.imshow(c, cmap='jet', alpha=0.5, extent=(-0.5, 223.5, 223.5, -0.5), interpolation='bicubic', vmin=0, vmax=1)
     json.dump(meta, open(os.path.join(OUT, 'A2_images.json'), 'w'), indent=1)
     save(fig, 'Fig_CrossPrior_Spatial_Response'); plt.close(fig)
 
@@ -564,7 +633,11 @@ def a2(sets, Ds, plt):
 def figs():
     import matplotlib; matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'font.family': 'DejaVu Sans'})
+    plt.rcParams.update({'font.size': 6.5, 'pdf.fonttype': 42, 'ps.fonttype': 42, 'font.family': 'DejaVu Sans',
+                         'axes.linewidth': 0.6, 'axes.edgecolor': INK2, 'axes.labelcolor': INK, 'xtick.color': INK2,
+                         'ytick.color': INK2, 'xtick.major.width': 0.6, 'ytick.major.width': 0.6, 'xtick.major.size': 2,
+                         'ytick.major.size': 2, 'axes.titlesize': 7, 'axes.titleweight': 'bold', 'axes.labelsize': 6.5,
+                         'legend.frameon': False, 'legend.fontsize': 6, 'xtick.labelsize': 6, 'ytick.labelsize': 6})
     sets = [s for s in a.settings.split(',') if os.path.exists(os.path.join(OUT, f'{s}__prep.npz'))]
     Ds = {s: load(s) for s in sets}
     for f in a.figs.split(','):
