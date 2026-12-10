@@ -301,10 +301,10 @@ def a3(sets, Ds, plt):
     # (b) one example per case: image + top-3 bars of student / teacher / fused at every stage
     for s in sets:
         D = Ds[s]; nm = names(s); st_ = STAGES[1:]; cases = [e for e in ex[s] if e[1] is not None]
-        fig = plt.figure(figsize=(6.9, 0.45 + 1.05 * len(cases)))
-        Hh = 0.45 + 1.05 * len(cases)
+        fig = plt.figure(figsize=(6.9, 0.6 + 1.05 * len(cases)))
+        Hh = 0.6 + 1.05 * len(cases)
         gs = fig.add_gridspec(len(cases), 1 + len(st_), width_ratios=[0.9] + [1] * len(st_), wspace=0.3, hspace=0.5,
-                              left=0.02, right=0.965, top=1 - 0.32 / Hh, bottom=0.12 / Hh)
+                              left=0.02, right=0.965, top=1 - 0.32 / Hh, bottom=0.3 / Hh)
         for r, (cname, i, cnt) in enumerate(cases):
             y = int(D['y'][i]); ax = fig.add_subplot(gs[r, 0]); ax.imshow(crop(D['paths'][i])); ax.set_axis_off()
             ax.set_title(f'{CASE_TXT[cname]} (n={cnt})\n{short(nm[y], 22)}', fontsize=5.6, pad=2, linespacing=1.1)
